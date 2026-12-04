@@ -1,4 +1,6 @@
 import React from "react";
+import { StepEditor, StepPart } from "../../core/stepSource";
+import { ReasonField, StmtField } from "./StepFields";
 import { ProofTextItem } from "../../core/types/stepTypes";
 
 export interface ProofRowsProps {
@@ -10,6 +12,8 @@ export interface ProofRowsProps {
   isTutorial?: boolean;
   /** When true, every proof step row is expanded (no reveal animation). */
   revealAll?: boolean;
+  /** When given, a step's statement and reason can be edited, and the step cleared. */
+  editor?: StepEditor;
 }
 
 export interface ProofRowsState {
@@ -22,8 +26,9 @@ export class ProofRows extends React.Component<ProofRowsProps, ProofRowsState> {
 
   constructor(props: ProofRowsProps) {
     super(props);
+    const activeIdx = props.items.findIndex((item) => item.k === props.active);
     this.state = {
-      idx: 0,
+      idx: Math.max(0, activeIdx),
       revealed: 0,
     };
   }
@@ -71,6 +76,8 @@ export class ProofRows extends React.Component<ProofRowsProps, ProofRowsState> {
   };
 
   onKeyboardPress = (event: KeyboardEvent) => {
+    // Arrow keys move the cursor inside a step being edited, not the row.
+    if (event.target instanceof HTMLInputElement) return;
     let newIdx = this.state.idx;
     const rev = this.effectiveRevealed();
     let reveal = this.state.idx > 0 && rev < this.props.items.length - 2;
@@ -94,7 +101,7 @@ export class ProofRows extends React.Component<ProofRowsProps, ProofRowsState> {
     }
   };
 
-  onClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+  onClick = (event: React.MouseEvent<HTMLElement>) => {
     const active = event.currentTarget.id.replace(this.idPrefix, "");
     if (active !== this.props.active) {
       const newIdx = this.props.items.findIndex((item) => item.k === active);
@@ -148,6 +155,7 @@ export class ProofRows extends React.Component<ProofRowsProps, ProofRowsState> {
         i={i}
         activeIdx={this.state.idx}
         isCompact={this.props.isCompact}
+        editor={this.props.editor}
       />
     );
   };
@@ -228,10 +236,18 @@ interface ProofRowProps {
   depends: boolean;
   isCompact: boolean;
   activeIdx: number;
-  onClick: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  onClick: (event: React.MouseEvent<HTMLElement>) => void;
+  editor?: StepEditor;
 }
 
-class ProofRow extends React.Component<ProofRowProps> {
+interface ProofRowState {
+  /** The part being edited; only one at a time. */
+  editing: StepPart | null;
+}
+
+class ProofRow extends React.Component<ProofRowProps, ProofRowState> {
+  state: ProofRowState = { editing: null };
+
   private idPrefix = "prooftext-";
 
   private textClr = () => {
@@ -276,6 +292,80 @@ class ProofRow extends React.Component<ProofRowProps> {
     return "bg-slate-200 text-black";
   };
 
+  /**
+   * A statement or reason cell.  Clicking it on the active row opens it for
+   * editing; leaving the field writes the edit back to the proof, which is
+   * then checked.
+   */
+  private renderCell = (part: StepPart, display: React.ReactNode) => {
+    const { editor, item, isActive } = this.props;
+    const text = editor?.textOf(item.k);
+    if (!editor || !text) return display;
+    if (this.state.editing === part) {
+      return part === "reason" ? (
+        <ReasonField
+          initial={text.reason}
+          onDone={(name) => {
+            this.setState({ editing: null });
+            if (name) editor.onReason(item.k, name);
+          }}
+        />
+      ) : (
+        <StmtField
+          initial={text.stmt}
+          onDone={(stmt) => {
+            this.setState({ editing: null });
+            if (stmt) editor.onStmt(item.k, stmt);
+          }}
+        />
+      );
+    }
+    // An empty part always shows an outlined placeholder, on any row, and
+    // one click opens it; a filled part opens on a click once its row is
+    // selected, so a first click still just selects the row.
+    const isEmpty = !text[part];
+    const label = part === "stmt" ? "Statement" : "Reason";
+    return (
+      <div
+        className={isActive || isEmpty ? "cursor-text" : ""}
+        title={isActive || isEmpty ? `Edit ${label.toLowerCase()}` : ""}
+        onClick={() => {
+          if (isActive || isEmpty) this.setState({ editing: part });
+        }}
+      >
+        {isEmpty ? (
+          <span className="inline-block px-2 py-0.5 border border-slate-300 rounded-md text-slate-400 font-normal">
+            {label}
+          </span>
+        ) : (
+          display
+        )}
+      </div>
+    );
+  };
+
+  private renderClear = () => {
+    const { editor, item } = this.props;
+    const text = editor?.textOf(item.k);
+    if (!editor || !text) return null;
+    const isEmpty = !text.reason && !text.stmt;
+    return (
+      <button
+        type="button"
+        title="Clear step"
+        aria-label={`Clear step ${this.props.i + 1}`}
+        disabled={isEmpty}
+        onClick={() => {
+          this.setState({ editing: null });
+          editor.onClear(item.k);
+        }}
+        className="ml-1 w-6 shrink-0 text-lg leading-none text-slate-300 hover:text-red-600 disabled:invisible focus:outline-none"
+      >
+        ×
+      </button>
+    );
+  };
+
   render() {
     const h = this.props.isCompact ? "h-12" : "h-16";
     const fontSize = this.props.isCompact ? "text-md" : "text-lg";
@@ -312,10 +402,11 @@ class ProofRow extends React.Component<ProofRowProps> {
           </button>
         ) : (
           <div className={`flex flex-row justify-start ${h} w-full`}>
-            <button
+            <div
               id={`${this.idPrefix}${this.props.item.k}`}
+              role="button"
               onClick={this.props.onClick}
-              className={this.bgClr() + btnStyle}
+              className={this.bgClr() + btnStyle + " cursor-pointer"}
             >
               <div
                 className={`${this.textClr()} ${this.borderClr()} grid grid-rows-1 grid-cols-2 h-full`}
@@ -324,9 +415,12 @@ class ProofRow extends React.Component<ProofRowProps> {
                   className={`flex flex-row justify-start gap-8 -ml-[18px] items-center align-baseline ${padding}`}
                 >
                   {num}
-                  <div className="shrink">
-                    {this.props.item.v(
-                      this.props.isActive || this.props.depends,
+                  <div className="shrink min-w-0 flex-1">
+                    {this.renderCell(
+                      "stmt",
+                      this.props.item.v(
+                        this.props.isActive || this.props.depends,
+                      ),
                     )}
                   </div>
                 </div>
@@ -335,19 +429,23 @@ class ProofRow extends React.Component<ProofRowProps> {
                   id={`reason-${this.props.i + 1}`}
                 >
                   <div
-                    className={`px-2 rounded-md py-1 ${
+                    className={`px-2 rounded-md py-1 min-w-0 ${
+                      this.state.editing === "reason" ? "flex-1" : ""
+                    } ${
                       this.props.isActive &&
+                      this.state.editing !== "reason" &&
                       Boolean(this.props.item.reason) &&
                       this.props.item.reason !== "Given"
                         ? "border-black border-2"
                         : ""
                     }`}
                   >
-                    {this.props.item.reason}
+                    {this.renderCell("reason", this.props.item.reason)}
                   </div>
                 </div>
               </div>
-            </button>
+            </div>
+            {this.renderClear()}
           </div>
         )}
       </div>

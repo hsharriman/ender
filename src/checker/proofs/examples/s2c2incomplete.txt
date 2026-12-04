@@ -1,5 +1,5 @@
 // fail incomplete
-title: "S2C2 - Prove Angles Congruent #2"
+title: "Prove Angles Congruent #2"
 premises:
 pt: A (2, 1, bl), B (5.5, 6, t), C (9, 1, br), D (5.5, 1, b), F (1, 9, l), G (10, 9, r)
 tri: t_FAB t_BCG t_BAD t_BCD
@@ -14,9 +14,9 @@ steps:
 [02] given(g_2) -> con_seg(AD, DC)
 [03] given(g_3) -> con_ang(a_FAB, a_GCB)
 [04] given(g_4) -> con_seg(AF, CG)
-[05] 
-[06] 
-[07] 
-[08] 
-[09] 
-[10] 
+[05] -> ref_seg(BD, BD)
+[06] -> con_right(a_ADB,a_BDC)
+[07] -> con_tri(t_ABD, t_BCD)
+[08]  -> con_seg(AB, BC)
+[09] -> con_tri(t_ABF, t_BCG)
+[10] -> con_ang(a_AFB, a_CGB)

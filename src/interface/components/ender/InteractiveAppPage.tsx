@@ -3,6 +3,7 @@ import React from "react";
 import { Legend } from "../../core/diagramSvg/Legend";
 import { AspectRatio } from "../../core/diagramSvg/svgTypes";
 import { ReasonVis } from "../../theorems/reasons";
+import { StepEditor } from "../../core/stepSource";
 import { ProofTextItem } from "../../core/types/stepTypes";
 import { getReasonFn } from "../../theorems/utils";
 import { Diagram } from "./Diagram";
@@ -21,6 +22,11 @@ export interface InteractiveAppPageProps {
   highlightCtx: ProofCtx;
   additionCtx: ProofCtx;
   diagramAspect: AspectRatio;
+  /** When given, proof rows can edit and clear steps. */
+  editor?: StepEditor;
+  /** The row to open on, when it exists; "given" otherwise. */
+  initialFrame?: string;
+  onFrameChange?: (frame: string) => void;
 }
 
 interface InteractiveAppPageState {
@@ -32,8 +38,12 @@ export class InteractiveAppPage extends React.Component<
 > {
   constructor(props: InteractiveAppPageProps) {
     super(props);
+    const initial = props.initialFrame;
     this.state = {
-      activeFrame: "given",
+      activeFrame:
+        initial && props.linkedTexts.some((item) => item.k === initial)
+          ? initial
+          : "given",
     };
   }
 
@@ -42,6 +52,7 @@ export class InteractiveAppPage extends React.Component<
       this.setState({
         activeFrame: active,
       });
+      this.props.onFrameChange?.(active);
     }
   };
 
@@ -101,6 +112,7 @@ export class InteractiveAppPage extends React.Component<
                 isTutorial={this.props.isTutorial}
                 isCompact={rowsCompact}
                 revealAll={this.props.proofHarnessMode}
+                editor={this.props.editor}
               />
             </div>
           </div>

@@ -129,7 +129,10 @@ export const interactiveLayoutFromProofObj = (
           // Future-step dependencies imply a cycle/invalid reference for this row:
           // render as a missing dependency marker on the current step instead.
           if (uiIndex !== undefined && uiIndex > currStep) return "?";
-          return uiIndex !== undefined ? String(uiIndex) : undefined;
+          if (uiIndex === undefined) return undefined;
+          // An empty or unreadable step states nothing, so nothing relies on it.
+          if (!proofSteps[uiIndex - 1]?.statement) return undefined;
+          return String(uiIndex);
         })
         .filter((dep): dep is string => dep !== undefined) ?? [];
 

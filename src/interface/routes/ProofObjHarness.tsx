@@ -11,6 +11,19 @@ import {
 } from "checker/verified/wasmLoader";
 import { ProofContent } from "geometry-object";
 import { Diagnoses, diagnoseSteps } from "interface/core/diagnosis/steps";
+import {
+  clearStep,
+  setStepPart,
+  StepEditor,
+  stepText,
+} from "interface/core/stepSource";
+import {
+  fillSteps,
+  unfilledReason,
+} from "interface/core/studentSyntax/fillCitations";
+import { reasonOption } from "interface/core/studentSyntax/reasonOptions";
+import { stmtWords } from "interface/core/studentSyntax/stmtWords";
+import { parseStatementText, stmtText } from "checker/grammar/syntax";
 import { presentationContent } from "interface/core/grammarToLayout/presentationContent";
 import {
   diagramAspectFor,
@@ -107,6 +120,10 @@ const requestedProofKey = (): string | undefined => {
   return proofOptions.find((p) => p.key === key)?.key;
 };
 
+/** A written reason's name: `sas` in `sas(1, 2, 3)`. */
+const reasonName = (reason: string): string =>
+  reason.match(/^\s*([a-z_]+)/)?.[1] ?? "";
+
 const DEFAULT_PROOF_KEY =
   proofOptions.find((p) => p.key.endsWith("tutorial.txt"))?.key ??
   proofOptions[0]?.key ??
@@ -142,6 +159,15 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
   private proofParseGeneration = 0;
   private editorOutsideMouseDownHandler: ((event: MouseEvent) => void) | null =
     null;
+  /** The selected proof row, kept so a reparse reopens on the same row. */
+  private activeFrame = "given";
+  /** Check the next change at once rather than after the typing pause. */
+  private checkNow = false;
+  /**
+   * Citation fills in a row since the last edit; a bound, so fills that
+   * kept changing each other could not recheck forever.
+   */
+  private fillsSinceEdit = 0;
 
   constructor(props: object) {
     super(props);
@@ -211,6 +237,8 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
     }
     if (!this.state.proofText.trim()) return;
     const generation = ++this.proofParseGeneration;
+    const delay = this.checkNow ? 0 : 500;
+    this.checkNow = false;
     this.proofParseTimeoutId = window.setTimeout(async () => {
       this.proofParseTimeoutId = null;
       try {
@@ -236,6 +264,15 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
             diagnoses: new Map(),
             proofParseSucceeded: false,
           });
+          return;
+        }
+        // Students do not write citations: fill them in, then check again.
+        const filled = await this.fillCitations(report, source);
+        if (generation !== this.proofParseGeneration) return;
+        if (filled !== source && this.fillsSinceEdit < 10) {
+          this.fillsSinceEdit += 1;
+          this.checkNow = true;
+          this.setState({ proofText: filled });
           return;
         }
         const proof = presentationToProofObj(report.presentation, report.rays);
@@ -288,8 +325,23 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
           proofParseSucceeded: false,
         });
       }
-    }, 500);
+    }, delay);
   }
+
+  /** The source with each step's citations filled in where they are missing or wrong. */
+  private fillCitations = async (
+    report: VerifiedCheckReport,
+    source: string,
+  ): Promise<string> => {
+    if (!report.steps.some((step) => step.status !== "accepted")) return source;
+    const session = await openCheckerSession(source);
+    if (!session) return source;
+    try {
+      return fillSteps(session, report, source);
+    } finally {
+      session.close();
+    }
+  };
 
   /**
    * Ask the checker what each rejected triangle criterion was missing.  Only
@@ -320,6 +372,7 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
       .then((r) => r.text())
       .then((txt) => {
         if (gen !== this.selectedProofFetchGen) return;
+        this.fillsSinceEdit = 0;
         this.setState({ proofText: txt });
       })
       .catch((err) => {
@@ -349,6 +402,59 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
     };
     document.addEventListener("mousedown", this.editorOutsideMouseDownHandler);
   }
+
+  /** The step number of proof row `k` (`s1` is the first step row). */
+  private stepNumberOf = (k: string): string | undefined => {
+    const match = k.match(/^s(\d+)$/);
+    if (!match) return undefined;
+    const proofSteps =
+      this.state.lastGoodProof?.steps.filter((s) => s.type === "proof") ?? [];
+    return proofSteps[Number(match[1]) - 1]?.stepNumber;
+  };
+
+  /** Rewrite step `k`'s line with `edit`, and check the result at once. */
+  private editStep = (
+    k: string,
+    edit: (source: string, n: string) => string,
+  ) => {
+    const n = this.stepNumberOf(k);
+    if (!n) return;
+    this.checkNow = true;
+    this.fillsSinceEdit = 0;
+    this.setState((prev) => ({ proofText: edit(prev.proofText, n) }));
+  };
+
+  /**
+   * Row edits rewrite the step's line.  A new reason or statement leaves the
+   * step's citations unfilled (`unfilledReason`): the step is then judged,
+   * not skipped, and its citations are filled in when it is checked.
+   */
+  private stepEditor: StepEditor = {
+    textOf: (k) => {
+      const n = this.stepNumberOf(k);
+      const written = n ? stepText(this.state.proofText, n) : undefined;
+      if (!written) return undefined;
+      const stmt = parseStatementText(written.stmt);
+      return {
+        reason:
+          reasonOption(reasonName(written.reason))?.title ?? written.reason,
+        stmt: (stmt && stmtWords(stmt)) ?? written.stmt,
+      };
+    },
+    onReason: (k, name) =>
+      this.editStep(k, (source, n) =>
+        setStepPart(source, n, "reason", unfilledReason(name)),
+      ),
+    onStmt: (k, stmt) =>
+      this.editStep(k, (source, n) => {
+        const name = reasonName(stepText(source, n)?.reason ?? "");
+        const withStmt = setStepPart(source, n, "stmt", stmtText(stmt));
+        return name
+          ? setStepPart(withStmt, n, "reason", unfilledReason(name))
+          : withStmt;
+      }),
+    onClear: (k) => this.editStep(k, clearStep),
+  };
 
   private getLayouts(): {
     interactive: InteractiveAppPageProps & { diagramAspect: AspectRatio };
@@ -483,7 +589,10 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
             </select>
             <DSLEditor
               value={proofText}
-              onChange={(text) => this.setState({ proofText: text })}
+              onChange={(text) => {
+                this.fillsSinceEdit = 0;
+                this.setState({ proofText: text });
+              }}
               lines={annotatedLines}
               size={{ width: "100%", height: "100%" }}
               className="min-h-0 flex-1"
@@ -512,6 +621,11 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
                 <InteractiveAppPage
                   key={`proof-interactive-${parseVersion}`}
                   {...interactiveProps}
+                  editor={this.stepEditor}
+                  initialFrame={this.activeFrame}
+                  onFrameChange={(frame) => {
+                    this.activeFrame = frame;
+                  }}
                 />
               ) : null
             ) : (
