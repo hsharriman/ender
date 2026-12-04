@@ -2,12 +2,14 @@ import { ProofCtx } from "geometry-object";
 import React from "react";
 import { Legend } from "../../core/diagramSvg/Legend";
 import { AspectRatio } from "../../core/diagramSvg/svgTypes";
+import { ALL_FEATURES, ProblemFeatures } from "../../problems/problems";
 import { ReasonVis } from "../../theorems/reasons";
 import { StepEditor } from "../../core/stepSource";
 import { ProofTextItem } from "../../core/types/stepTypes";
-import { getReasonFn } from "../../theorems/utils";
+import { getReasonFn, GIVEN_ID } from "../../theorems/utils";
 import { Diagram } from "./Diagram";
 import { ProofRows } from "./ProofRows";
+import { QuestionCard } from "./QuestionCard";
 import { ReasonText } from "./ReasonText";
 import { ReliesOn, ReliesRowHeight } from "./ReliesOn";
 
@@ -27,6 +29,12 @@ export interface InteractiveAppPageProps {
   /** The row to open on, when it exists; "given" otherwise. */
   initialFrame?: string;
   onFrameChange?: (frame: string) => void;
+  /** The problem's question, shown above the figure when it has one. */
+  question?: string;
+  /** The proof checks, so the question says so. */
+  solved?: boolean;
+  /** Which parts of the page to show; all of them when not given. */
+  features?: ProblemFeatures;
 }
 
 interface InteractiveAppPageState {
@@ -58,9 +66,10 @@ export class InteractiveAppPage extends React.Component<
 
   render() {
     const rowsCompact = this.props.ctx.frames.length > 9;
+    const features = this.props.features ?? ALL_FEATURES;
     return (
       <>
-        {this.props.ctx.deps && (
+        {this.props.ctx.deps && features.reliesOn && (
           <ReliesOn
             reliesOn={this.props.ctx.deps}
             activeFrame={this.state.activeFrame}
@@ -74,6 +83,12 @@ export class InteractiveAppPage extends React.Component<
             id="canvas-container"
             className="col-start-1 col-span-5 flex flex-row flex-wrap justify-center items-start content-start mx-8 w-[700px]"
           >
+            {this.props.question && (
+              <QuestionCard
+                question={this.props.question}
+                solved={Boolean(this.props.solved)}
+              />
+            )}
             <Diagram
               height="auto"
               width={
@@ -82,7 +97,10 @@ export class InteractiveAppPage extends React.Component<
                   : "500px"
               }
               svgIdSuffix={`construction`}
-              activeFrame={this.state.activeFrame}
+              // Without the updating figure, it stays as the givens draw it.
+              activeFrame={
+                features.updatingDiagram ? this.state.activeFrame : GIVEN_ID
+              }
               ctx={this.props.ctx}
               miniScale={false}
               isTutorial={this.props.isTutorial}
@@ -93,12 +111,14 @@ export class InteractiveAppPage extends React.Component<
             <div className="w-[650px] mt-2">
               <Legend />
             </div>
-            <div className="mt-4 mr-4 w-[650px] min-h-8">
-              <ReasonText
-                activeFrame={this.state.activeFrame}
-                textFn={getReasonFn(this.props.reasonMap)}
-              />
-            </div>
+            {features.reasonDefinitions && (
+              <div className="mt-4 mr-4 w-[650px] min-h-8">
+                <ReasonText
+                  activeFrame={this.state.activeFrame}
+                  textFn={getReasonFn(this.props.reasonMap)}
+                />
+              </div>
+            )}
           </div>
           <div
             id="proof-steps"

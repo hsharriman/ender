@@ -10,6 +10,12 @@ import {
   preloadVerifiedChecker,
 } from "checker/verified/wasmLoader";
 import { ProofContent } from "geometry-object";
+import {
+  ALL_FEATURES,
+  problemById,
+  problemFor,
+  ProblemFeatures,
+} from "interface/problems/problems";
 import { Diagnoses, diagnoseSteps } from "interface/core/diagnosis/steps";
 import {
   clearStep,
@@ -114,9 +120,14 @@ const groupedKeys = new Set(
 );
 const ungroupedProofs = proofOptions.filter((p) => !groupedKeys.has(p.key));
 
-/** The proof named by `?proof=<key>` (a path under proofs/), if there is one. */
+/**
+ * The proof named by `?problem=<id>` (a problem in `problems.ts`) or
+ * `?proof=<key>` (a path under proofs/), if there is one.
+ */
 const requestedProofKey = (): string | undefined => {
-  const key = new URLSearchParams(window.location.search).get("proof");
+  const params = new URLSearchParams(window.location.search);
+  const key =
+    problemById(params.get("problem") ?? "")?.proof ?? params.get("proof");
   return proofOptions.find((p) => p.key === key)?.key;
 };
 
@@ -139,6 +150,12 @@ type ProofObjHarnessState = {
   parseVersion: number;
   statusMessage: string;
   accepted: boolean;
+  /**
+   * The text the last accepted check was of, or null.  The proof counts as
+   * solved only while that is the text loaded: not while a newly loaded or
+   * edited proof waits for its own check.
+   */
+  acceptedSource: string | null;
   incorrectSteps: Set<string>;
   wrongDeps: WrongDependencies;
   hints: Map<string, StepHint>;
@@ -148,7 +165,21 @@ type ProofObjHarnessState = {
   proofWideIssues: string[];
   unacceptedSteps: Map<string, VerifiedStepReport>;
   proofParseSucceeded: boolean;
+  /** The features shown; a proof's problem sets them, the editor can change them. */
+  features: ProblemFeatures;
 };
+
+/** The features a proof opens with: its problem's, or all of them. */
+const featuresFor = (proofKey: string): ProblemFeatures => ({
+  ...(problemFor(proofKey)?.features ?? ALL_FEATURES),
+});
+
+/** The editor's feature switches, in the order shown. */
+const FEATURE_LABELS: Array<[keyof ProblemFeatures, string]> = [
+  ["reasonDefinitions", "Reason definitions"],
+  ["reliesOn", "Relies-on arrows"],
+  ["updatingDiagram", "Updating diagram"],
+];
 
 export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
   editorRef = createRef<HTMLDivElement>();
@@ -171,16 +202,19 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
 
   constructor(props: object) {
     super(props);
+    const selectedProofKey = requestedProofKey() ?? DEFAULT_PROOF_KEY;
     this.state = {
       isEditorOpen: true,
       isInteractiveLayout: true,
-      selectedProofKey: requestedProofKey() ?? DEFAULT_PROOF_KEY,
+      selectedProofKey,
+      features: featuresFor(selectedProofKey),
       proofText: "",
       lastGoodProof: null,
       lastGoodCtx: null,
       parseVersion: 0,
       statusMessage: "Loading proof...",
       accepted: false,
+      acceptedSource: null,
       incorrectSteps: new Set(),
       wrongDeps: new Map(),
       hints: new Map(),
@@ -255,6 +289,7 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
           this.setState({
             statusMessage: summarizeReport(report),
             accepted: false,
+            acceptedSource: null,
             proofWideIssues: nextProofIssues,
             unacceptedSteps: new Map(),
             incorrectSteps: new Set(),
@@ -300,6 +335,7 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
           proofWideIssues: nextProofIssues,
           statusMessage: summarizeReport(report),
           accepted: report.verdict === "accepted",
+          acceptedSource: report.verdict === "accepted" ? source : null,
           lastGoodProof: proof,
           lastGoodCtx: ctx,
           incorrectSteps: rejected,
@@ -315,6 +351,7 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
         this.setState({
           statusMessage: err instanceof Error ? err.message : String(err),
           accepted: false,
+          acceptedSource: null,
           proofWideIssues: [],
           unacceptedSteps: new Map(),
           incorrectSteps: new Set(),
@@ -565,11 +602,37 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
             <div className="font-semibold text-sm mb-2">
               Live Proof Text Editor
             </div>
+            <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {FEATURE_LABELS.map(([feature, label]) => (
+                <label
+                  key={feature}
+                  className="flex items-center gap-1 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={this.state.features[feature]}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      this.setState((prev) => ({
+                        features: { ...prev.features, [feature]: on },
+                      }));
+                    }}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
             <select
               className="mb-2 border border-slate-300 rounded px-2 py-1 text-sm"
               value={selectedProofKey}
+              // A new proof opens with its problem's features.
               onChange={(e) =>
-                this.setState({ selectedProofKey: e.target.value })
+                this.setState({
+                  selectedProofKey: e.target.value,
+                  features: featuresFor(e.target.value),
+                  // Not solved until the new proof's own check says so.
+                  acceptedSource: null,
+                })
               }
             >
               {ungroupedProofs.map((proof) => (
@@ -623,6 +686,9 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
                   {...interactiveProps}
                   editor={this.stepEditor}
                   initialFrame={this.activeFrame}
+                  question={problemFor(selectedProofKey)?.question}
+                  features={this.state.features}
+                  solved={this.state.acceptedSource === proofText}
                   onFrameChange={(frame) => {
                     this.activeFrame = frame;
                   }}
