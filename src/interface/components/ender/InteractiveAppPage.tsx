@@ -133,6 +133,7 @@ export class InteractiveAppPage extends React.Component<
                 isCompact={rowsCompact}
                 revealAll={this.props.proofHarnessMode}
                 editor={this.props.editor}
+                solved={this.props.solved}
               />
             </div>
           </div>

@@ -12,21 +12,25 @@ export const perpendicular = (
   <span className="text-xl leading-4 font-normal">{" \u22A5 "}</span>
 );
 
-// for static text
-export const segmentStr = (s: string, active: boolean) => (
+// for static text; `borderClass` colours the overline instead of `active`
+export const segmentStr = (
+  s: string,
+  active: boolean,
+  borderClass?: string,
+) => (
   <span
     className={`font-notoSerif border-t-2 ${
-      active ? "border-black" : "border-slate-400"
+      borderClass ?? (active ? "border-black" : "border-slate-400")
     }`}
   >
     {s}
   </span>
 );
 // for static text — curved overline matches the arc notation students write above endpoint labels
-export const arcStr = (a: string, active: boolean) => (
+export const arcStr = (a: string, active: boolean, borderClass?: string) => (
   <span
     className={`font-notoSerif border-t-2 ${
-      active ? "border-black" : "border-slate-400"
+      borderClass ?? (active ? "border-black" : "border-slate-400")
     }`}
     style={{
       display: "inline-block",

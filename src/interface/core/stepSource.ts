@@ -108,6 +108,107 @@ export const clearStep = (source: string, stepNumber: string): string =>
     comment: "",
   }));
 
+/** `label` renumbered to `value`, keeping its leading zeros' width. */
+const relabel = (label: string, value: number): string =>
+  String(value).padStart(label.length, "0");
+
+/**
+ * `reason` with each step citation `n` written as `renumber(n)`.  Only bare
+ * numbers inside the parentheses are steps: premise labels such as `g_2`
+ * stay as written.
+ */
+const renumberCitations = (
+  reason: string,
+  renumber: (n: number) => number,
+): string =>
+  reason.replace(
+    /\(([^)]*)\)/g,
+    (_, citations: string) =>
+      `(${citations.replace(/(?<!\w)(\d+)(?!\w)/g, (cited: string) => {
+        const value = parseInt(cited, 10);
+        const next = renumber(value);
+        return next === value ? cited : relabel(cited, next);
+      })})`,
+  );
+
+/**
+ * Renumber every step line after the `steps:` header at `start`, and every
+ * citation of a step, with `renumber`.  Lines that keep their number and
+ * citations stay exactly as written.
+ */
+const renumberSteps = (
+  lines: string[],
+  start: number,
+  renumber: (n: number) => number,
+) => {
+  for (let index = start + 1; index < lines.length; index++) {
+    const match = lines[index].match(STEP_LINE);
+    if (!match) continue;
+    const value = parseInt(match[2], 10);
+    const { text, comment } = splitBody(match[3]);
+    const label = relabel(match[2], renumber(value));
+    const reason = renumberCitations(text.reason, renumber);
+    if (label === match[2] && reason === text.reason) continue;
+    lines[index] = writeStepLine({
+      index,
+      indent: match[1],
+      label,
+      text: { ...text, reason },
+      comment,
+    });
+  }
+};
+
+/**
+ * The source with an empty step inserted after step `stepNumber`, or before
+ * the first step when `stepNumber` is "0".  Later steps, and the citations
+ * of them, are renumbered so every step keeps its place.
+ */
+export const insertStepAfter = (source: string, stepNumber: string): string => {
+  const after = parseInt(stepNumber, 10);
+  if (Number.isNaN(after)) return source;
+  const lines = source.split("\n");
+  const start = lines.findIndex((line) => STEPS_HEADER.test(line));
+  if (start === -1) return source;
+  // The new line goes after step `after`, or first; its label is as wide
+  // as the step it follows, or as the first step.
+  let insertAt = after === 0 ? start + 1 : -1;
+  let label: string | null = null;
+  let indent = "";
+  for (let index = start + 1; index < lines.length; index++) {
+    const match = lines[index].match(STEP_LINE);
+    if (!match) continue;
+    const value = parseInt(match[2], 10);
+    if (value === after || (after === 0 && label === null)) {
+      if (value === after) insertAt = index + 1;
+      label = relabel(match[2], after + 1);
+      indent = match[1];
+    }
+  }
+  if (insertAt === -1) return source;
+  renumberSteps(lines, start, (n) => (n > after ? n + 1 : n));
+  lines.splice(insertAt, 0, `${indent}[${label ?? "01"}]`);
+  return lines.join("\n");
+};
+
+/**
+ * The source with step `stepNumber` removed.  Later steps move up by one,
+ * and so do their citations.  A citation of the removed step becomes `0`,
+ * which no step can be, so the citing step's citations are filled in again.
+ */
+export const deleteStep = (source: string, stepNumber: string): string => {
+  const removed = parseInt(stepNumber, 10);
+  const lines = source.split("\n");
+  const line = findStepLine(lines, stepNumber);
+  if (!line) return source;
+  const start = lines.findIndex((l) => STEPS_HEADER.test(l));
+  lines.splice(line.index, 1);
+  renumberSteps(lines, start, (n) =>
+    n === removed ? 0 : n > removed ? n - 1 : n,
+  );
+  return lines.join("\n");
+};
+
 /**
  * How the proof rows edit the proof, in the student's words: each row is
  * named by its key (`s1`, `s2`, ...).  The student never sees the proof
@@ -122,5 +223,14 @@ export interface StepEditor {
   /** Use the reason named `name`; its citations are filled in after. */
   onReason: (k: string, name: string) => void;
   onStmt: (k: string, stmt: Stmt) => void;
+  /** Empty one part of the step, keeping the other. */
+  onClearPart: (k: string, part: StepPart) => void;
   onClear: (k: string) => void;
+  /** Remove the step; later steps move up. */
+  onDelete: (k: string) => void;
+  /**
+   * Add an empty step after row `k`, or before the first step when `k` is
+   * not a step row (the givens or the goal).
+   */
+  onInsertAfter: (k: string) => void;
 }

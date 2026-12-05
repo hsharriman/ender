@@ -1,7 +1,8 @@
 import React from "react";
 import { StepEditor, StepPart } from "../../core/stepSource";
-import { ReasonField, StmtField } from "./StepFields";
 import { ProofTextItem } from "../../core/types/stepTypes";
+import { ReasonField, StmtField } from "./StepFields";
+import { ClearIcon, DeleteIcon, InsertIcon, StepMenu } from "./StepMenu";
 
 export interface ProofRowsProps {
   active: string;
@@ -14,6 +15,11 @@ export interface ProofRowsProps {
   revealAll?: boolean;
   /** When given, a step's statement and reason can be edited, and the step cleared. */
   editor?: StepEditor;
+  /**
+   * The proof checks.  An editable proof shows Q.E.D. only then; a proof
+   * that can't be edited always does.
+   */
+  solved?: boolean;
 }
 
 export interface ProofRowsState {
@@ -75,7 +81,20 @@ export class ProofRows extends React.Component<ProofRowsProps, ProofRowsState> {
     }
   };
 
+  /** Add an empty step after the selected row. */
+  private insertStep = () => {
+    const active = this.props.items[this.state.idx];
+    if (active) this.props.editor?.onInsertAfter(active.k);
+  };
+
   onKeyboardPress = (event: KeyboardEvent) => {
+    // Shift + Enter adds a step, even from a field: the field has already
+    // taken its Enter and written the step, unless it stopped the event.
+    if (event.key === "Enter" && event.shiftKey && this.props.editor) {
+      event.preventDefault();
+      this.insertStep();
+      return;
+    }
     // Arrow keys move the cursor inside a step being edited, not the row.
     if (event.target instanceof HTMLInputElement) return;
     let newIdx = this.state.idx;
@@ -156,6 +175,7 @@ export class ProofRows extends React.Component<ProofRowsProps, ProofRowsState> {
         activeIdx={this.state.idx}
         isCompact={this.props.isCompact}
         editor={this.props.editor}
+        onInsert={this.insertStep}
       />
     );
   };
@@ -212,9 +232,20 @@ export class ProofRows extends React.Component<ProofRowsProps, ProofRowsState> {
             </div>
           </div>
           {this.props.items.slice(2).map((item, i) => this.renderRow(item, i))}
-          <div className="w-full mt-4 text-right font-semibold text-base tracking-wide text-slate-800">
-            <div>Q.E.D.</div>
-          </div>
+          {this.props.editor &&
+            !this.props.solved &&
+            this.props.items.length > 2 &&
+            this.state.idx === this.props.items.length - 1 && (
+              // Under the last step, lined up with the row's right edge.
+              <div className="w-full mt-1 text-right text-xs text-slate-400">
+                Press Shift + Enter to add a step
+              </div>
+            )}
+          {(!this.props.editor || this.props.solved) && (
+            <div className="w-full mt-4 text-right font-semibold text-base tracking-wide text-slate-800">
+              <div>Q.E.D.</div>
+            </div>
+          )}
           <div className="w-full flex justify-center">
             <div id="reveal-btn-container">
               {this.renderRevealBounceButton()}
@@ -238,15 +269,19 @@ interface ProofRowProps {
   activeIdx: number;
   onClick: (event: React.MouseEvent<HTMLElement>) => void;
   editor?: StepEditor;
+  /** Add an empty step after this one. */
+  onInsert: () => void;
 }
 
 interface ProofRowState {
   /** The part being edited; only one at a time. */
   editing: StepPart | null;
+  /** The row's menu of step actions is open. */
+  menuOpen: boolean;
 }
 
 class ProofRow extends React.Component<ProofRowProps, ProofRowState> {
-  state: ProofRowState = { editing: null };
+  state: ProofRowState = { editing: null, menuOpen: false };
 
   private idPrefix = "prooftext-";
 
@@ -259,17 +294,11 @@ class ProofRow extends React.Component<ProofRowProps, ProofRowState> {
     return css;
   };
 
-  private borderClr = () => {
-    return this.props.isActive || this.props.depends
-      ? "border-slate-800"
-      : "border-slate-400";
-  };
-
   private bgClr = () => {
     return this.props.item.isIncorrect
       ? "bg-red-500/10"
       : this.props.isActive
-        ? "bg-blue-100"
+        ? "bg-blue-50"
         : this.props.depends
           ? "bg-slate-50"
           : "bg-transparent";
@@ -305,17 +334,19 @@ class ProofRow extends React.Component<ProofRowProps, ProofRowState> {
       return part === "reason" ? (
         <ReasonField
           initial={text.reason}
-          onDone={(name) => {
+          onDone={(edit) => {
             this.setState({ editing: null });
-            if (name) editor.onReason(item.k, name);
+            if (edit.kind === "set") editor.onReason(item.k, edit.value);
+            if (edit.kind === "clear") editor.onClearPart(item.k, "reason");
           }}
         />
       ) : (
         <StmtField
           initial={text.stmt}
-          onDone={(stmt) => {
+          onDone={(edit) => {
             this.setState({ editing: null });
-            if (stmt) editor.onStmt(item.k, stmt);
+            if (edit.kind === "set") editor.onStmt(item.k, edit.value);
+            if (edit.kind === "clear") editor.onClearPart(item.k, "stmt");
           }}
         />
       );
@@ -344,25 +375,46 @@ class ProofRow extends React.Component<ProofRowProps, ProofRowState> {
     );
   };
 
-  private renderClear = () => {
-    const { editor, item } = this.props;
+  /**
+   * The row's "⋮" menu: shown while the row is hovered or selected, it opens
+   * a menu to add a step after this one, clear this one, or delete it.
+   */
+  private renderMenu = () => {
+    const { editor, item, isActive, i } = this.props;
     const text = editor?.textOf(item.k);
     if (!editor || !text) return null;
+    const open = this.state.menuOpen;
     const isEmpty = !text.reason && !text.stmt;
+    const choose = (action: () => void) => () => {
+      this.setState({ menuOpen: false, editing: null });
+      action();
+    };
     return (
-      <button
-        type="button"
-        title="Clear step"
-        aria-label={`Clear step ${this.props.i + 1}`}
-        disabled={isEmpty}
-        onClick={() => {
-          this.setState({ editing: null });
-          editor.onClear(item.k);
-        }}
-        className="ml-1 w-6 shrink-0 text-lg leading-none text-slate-300 hover:text-red-600 disabled:invisible focus:outline-none"
-      >
-        ×
-      </button>
+      <StepMenu
+        label={`Step ${i + 1} options`}
+        open={open}
+        shown={isActive || open}
+        onToggle={(next) => this.setState({ menuOpen: next })}
+        items={[
+          {
+            label: "Insert step after",
+            icon: <InsertIcon />,
+            onSelect: choose(this.props.onInsert),
+          },
+          {
+            label: "Clear step",
+            icon: <ClearIcon />,
+            disabled: isEmpty,
+            onSelect: choose(() => editor.onClear(item.k)),
+          },
+          {
+            label: "Delete step",
+            icon: <DeleteIcon />,
+            danger: true,
+            onSelect: choose(() => editor.onDelete(item.k)),
+          },
+        ]}
+      />
     );
   };
 
@@ -378,7 +430,16 @@ class ProofRow extends React.Component<ProofRowProps, ProofRowState> {
         {this.props.i + 1}
       </div>
     );
-    const btnStyle = ` border-b-2 border-l-4 border-gray-300 border-l-slate-500 ml-6  w-full ${h} ${fontSize} focus:outline-none`;
+    // The selected step's row is edged above and below.  Rows have no top
+    // border, so the top edge is a shadow laid over the previous row's
+    // bottom border, and no row moves.  Each pair below sets both edges to
+    // one colour: change them together.
+    const edge = !this.props.isActive
+      ? "border-gray-300 border-l-slate-500"
+      : this.props.item.isIncorrect
+        ? "border-b-red-300 border-l-slate-500 shadow-[0_-2px_0_0_theme(colors.red.300)]"
+        : "border-b-blue-300 border-l-slate-500 shadow-[0_-2px_0_0_theme(colors.blue.300)]";
+    const btnStyle = ` border-b-2 border-l-4 ${edge} ml-6  w-full ${h} ${fontSize} focus:outline-none`;
 
     return (
       <div
@@ -392,7 +453,7 @@ class ProofRow extends React.Component<ProofRowProps, ProofRowState> {
             onClick={this.props.onClick}
           >
             <div
-              className={`${this.textClr()} ${this.borderClr()} ${padding}  grid grid-rows-1 grid-cols-2`}
+              className={`${this.textClr()} ${padding}  grid grid-rows-1 grid-cols-2`}
             >
               <div className="flex flex-row justify-start gap-8 -ml-[18px] align-baseline">
                 {num}
@@ -401,7 +462,9 @@ class ProofRow extends React.Component<ProofRowProps, ProofRowState> {
             </div>
           </button>
         ) : (
-          <div className={`flex flex-row justify-start ${h} w-full`}>
+          <div
+            className={`group relative flex flex-row justify-start ${h} w-full`}
+          >
             <div
               id={`${this.idPrefix}${this.props.item.k}`}
               role="button"
@@ -409,7 +472,7 @@ class ProofRow extends React.Component<ProofRowProps, ProofRowState> {
               className={this.bgClr() + btnStyle + " cursor-pointer"}
             >
               <div
-                className={`${this.textClr()} ${this.borderClr()} grid grid-rows-1 grid-cols-2 h-full`}
+                className={`${this.textClr()} grid grid-rows-1 grid-cols-2 h-full`}
               >
                 <div
                   className={`flex flex-row justify-start gap-8 -ml-[18px] items-center align-baseline ${padding}`}
@@ -445,7 +508,10 @@ class ProofRow extends React.Component<ProofRowProps, ProofRowState> {
                 </div>
               </div>
             </div>
-            {this.renderClear()}
+            {/* Past the row's right end, so rows are as wide as the header. */}
+            <div className="absolute left-full inset-y-0 pl-1 flex">
+              {this.renderMenu()}
+            </div>
           </div>
         )}
       </div>

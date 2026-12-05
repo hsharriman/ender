@@ -19,6 +19,8 @@ import {
 import { Diagnoses, diagnoseSteps } from "interface/core/diagnosis/steps";
 import {
   clearStep,
+  deleteStep,
+  insertStepAfter,
   setStepPart,
   StepEditor,
   stepText,
@@ -490,7 +492,27 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
           ? setStepPart(withStmt, n, "reason", unfilledReason(name))
           : withStmt;
       }),
+    onClearPart: (k, part) =>
+      this.editStep(k, (source, n) => setStepPart(source, n, part, "")),
     onClear: (k) => this.editStep(k, clearStep),
+    onDelete: (k) => {
+      // Open on the step before the removed one, or the givens.
+      const row = Number(k.match(/^s(\d+)$/)?.[1]);
+      this.activeFrame = row > 1 ? `s${row - 1}` : "given";
+      this.editStep(k, deleteStep);
+    },
+    onInsertAfter: (k) => {
+      const row = k.match(/^s(\d+)$/);
+      const n = row ? this.stepNumberOf(k) : "0";
+      if (!n) return;
+      // The new step is the row after `k`; open on it once rechecked.
+      this.activeFrame = `s${row ? Number(row[1]) + 1 : 1}`;
+      this.checkNow = true;
+      this.fillsSinceEdit = 0;
+      this.setState((prev) => ({
+        proofText: insertStepAfter(prev.proofText, n),
+      }));
+    },
   };
 
   private getLayouts(): {

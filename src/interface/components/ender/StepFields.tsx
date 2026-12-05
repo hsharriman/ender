@@ -20,6 +20,23 @@ import {
   ReasonOption,
 } from "../../core/studentSyntax/reasonOptions";
 import { readStmt } from "../../core/studentSyntax/stmtWords";
+import {
+  angleStr,
+  arcStr,
+  circleStr,
+  segmentStr,
+  triangleStr,
+} from "../../core/geometryText";
+
+/**
+ * How a field's edit ended: the part is kept as it was, emptied (the student
+ * deleted all of it), or set to a new value.
+ */
+export type FieldEdit<T> =
+  { kind: "keep" } | { kind: "clear" } | { kind: "set"; value: T };
+
+const KEEP = { kind: "keep" } as const;
+const CLEAR = { kind: "clear" } as const;
 
 const FIELD_CLASS =
   "w-full p-0 m-0 border-0 bg-transparent [font:inherit] text-inherit caret-blue-600 placeholder:text-slate-400 placeholder:italic placeholder:font-normal focus:outline-none focus:ring-0";
@@ -37,8 +54,8 @@ const useFocusOnMount = () => {
 interface ReasonFieldProps {
   /** The current reason's title, or "". */
   initial: string;
-  /** Called once: the picked reason's name, or null to keep the reason. */
-  onDone: (name: string | null) => void;
+  /** Called once, with the picked reason's name when one was picked. */
+  onDone: (edit: FieldEdit<string>) => void;
 }
 
 /** A reason typed by title, short name, or alias, picked from a list. */
@@ -54,16 +71,34 @@ export const ReasonField = ({ initial, onDone }: ReasonFieldProps) => {
 
   useEffect(() => {
     const item = listRef.current?.children[highlight] as
-      | HTMLElement
-      | undefined;
+      HTMLElement | undefined;
     item?.scrollIntoView({ block: "nearest" });
   }, [highlight]);
 
-  const finish = (option: ReasonOption | undefined) => {
+  const finish = (edit: FieldEdit<ReasonOption>) => {
     if (finished.current) return;
     finished.current = true;
-    onDone(option?.names[0] ?? null);
+    onDone(
+      edit.kind === "set" ? { kind: "set", value: edit.value.names[0] } : edit,
+    );
   };
+
+  /**
+   * The edit the typed text makes: deleted to nothing empties the reason,
+   * `pick` sets it, and anything else leaves it as it was.
+   */
+  const typedEdit = (
+    pick: ReasonOption | undefined,
+  ): FieldEdit<ReasonOption> =>
+    !typed
+      ? KEEP
+      : !query.trim()
+        ? initial
+          ? CLEAR
+          : KEEP
+        : pick
+          ? { kind: "set", value: pick }
+          : KEEP;
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown") {
@@ -74,9 +109,9 @@ export const ReasonField = ({ initial, onDone }: ReasonFieldProps) => {
       setHighlight((h) => Math.max(h - 1, 0));
     } else if (event.key === "Enter") {
       event.preventDefault();
-      finish(typed ? options[highlight] : undefined);
+      finish(typedEdit(options[highlight]));
     } else if (event.key === "Escape") {
-      finish(undefined);
+      finish(KEEP);
     }
   };
 
@@ -93,7 +128,7 @@ export const ReasonField = ({ initial, onDone }: ReasonFieldProps) => {
           setHighlight(0);
         }}
         onKeyDown={onKeyDown}
-        onBlur={() => finish(typed ? exactReason(query) : undefined)}
+        onBlur={() => finish(typedEdit(exactReason(query)))}
         className={FIELD_CLASS}
       />
       {options.length > 0 && (
@@ -107,7 +142,7 @@ export const ReasonField = ({ initial, onDone }: ReasonFieldProps) => {
               // Pick before the field's blur ends the edit.
               onMouseDown={(event) => {
                 event.preventDefault();
-                finish(option);
+                finish({ kind: "set", value: option });
               }}
               onMouseEnter={() => setHighlight(i)}
               className={`px-3 py-1 cursor-pointer ${
@@ -126,8 +161,8 @@ export const ReasonField = ({ initial, onDone }: ReasonFieldProps) => {
 interface StmtFieldProps {
   /** The current statement in the student's words, or "". */
   initial: string;
-  /** Called once: the statement read, or null to keep the statement. */
-  onDone: (stmt: Stmt | null) => void;
+  /** Called once, with the statement read when a new one was typed. */
+  onDone: (edit: FieldEdit<Stmt>) => void;
 }
 
 /** The statement input: its own letters are hidden, so the copy under it shows. */
@@ -143,7 +178,6 @@ const PAUSE_MS = 700;
  */
 const STROKE_BOLD: React.CSSProperties = { WebkitTextStroke: "0.6px" };
 
-/** A token as the styled copy draws it. */
 /** An element's font as a canvas reads it (Firefox leaves `font` empty). */
 const inputFont = (input: HTMLInputElement | null): string => {
   if (!input) return "";
@@ -167,6 +201,28 @@ const textWidth = (() => {
   };
 })();
 
+/** A finished object as the proof text draws it (`geometryText`), in blue. */
+const objectText = (type: Obj, v: string): React.ReactNode => {
+  switch (type) {
+    case Obj.Segment:
+      return segmentStr(v, true, OBJECT_BORDER);
+    case Obj.Arc:
+      // The arc OAB is AB under a curve.
+      return arcStr(v.slice(1), true, OBJECT_BORDER);
+    case Obj.Angle:
+      return angleStr(v);
+    case Obj.Triangle:
+      return triangleStr(v);
+    case Obj.Circle:
+      return circleStr(v);
+    default:
+      return null;
+  }
+};
+
+const OBJECT_BORDER = "border-blue-700";
+
+/** A token as the styled copy draws it. */
 const TokenView = ({
   token,
   typing,
@@ -176,40 +232,29 @@ const TokenView = ({
   token: FieldToken;
   /** Being typed and not paused: a bad object is not yet marked. */
   typing: boolean;
-  /** The cursor is on it: an arc shows as written, to edit. */
+  /** The cursor is on it: it shows as written, to edit. */
   atCaret: boolean;
-  /** The input's font, to size a finished arc to the text it stands for. */
+  /** The input's font, to size a finished object to the text it stands for. */
   font: string;
 }) => {
-  if (token.kind === "object" && token.object.type === Obj.Arc && !atCaret) {
-    // The arc OAB is drawn as the rows draw it, AB under a curve, in a box
-    // as wide as the hidden text it stands for so the letters after it
-    // still line up.
-    return (
-      <span
-        className="inline-block text-center"
-        style={{ width: textWidth(token.source, font) }}
-      >
-        <span
-          className="inline-block text-blue-700 border-t-2 border-blue-700"
-          style={{
-            ...STROKE_BOLD,
-            borderRadius: "50% 50% 0 0 / 6px 6px 0 0",
-          }}
-        >
-          {token.object.v.slice(1)}
-        </span>
-      </span>
-    );
-  }
   if (token.kind === "object") {
-    const overline = token.object.type === Obj.Segment;
+    const drawn = atCaret
+      ? null
+      : objectText(token.object.type, token.object.v);
+    if (drawn === null)
+      return (
+        <span className="text-blue-700" style={STROKE_BOLD}>
+          {token.source}
+        </span>
+      );
+    // Drawn as the proof text draws it, in a box as wide as the hidden
+    // text it stands for, so the letters after it still line up.
     return (
       <span
-        className={`text-blue-700 ${overline ? "border-t-2 border-blue-700" : ""}`}
-        style={STROKE_BOLD}
+        className="inline-flex justify-center whitespace-nowrap text-blue-700"
+        style={{ ...STROKE_BOLD, width: textWidth(token.source, font) }}
       >
-        {token.source}
+        {drawn}
       </span>
     );
   }
@@ -309,10 +354,10 @@ export const StmtField = ({ initial, onDone }: StmtFieldProps) => {
       copyRef.current.style.transform = `translateX(${-input.scrollLeft}px)`;
   };
 
-  const finish = (stmt: Stmt | null) => {
+  const finish = (edit: FieldEdit<Stmt>) => {
     if (finished.current) return;
     finished.current = true;
-    onDone(stmt);
+    onDone(edit);
   };
 
   /** Rewrite finished objects in `value`, keeping the cursor in place. */
@@ -343,15 +388,27 @@ export const StmtField = ({ initial, onDone }: StmtFieldProps) => {
     const done = update(text, ref.current?.selectionStart ?? null, true);
     setPaused(true);
     const words = tokensText(done);
-    if (!words.trim() || words === initialText.current) return finish(null);
+    if (words === initialText.current) {
+      finish(KEEP);
+      return true;
+    }
+    // Deleted to nothing: the statement is emptied.
+    if (!words.trim()) {
+      finish(CLEAR);
+      return true;
+    }
     const stmt = readStmt(words);
-    if (stmt) finish(stmt);
+    if (stmt) finish({ kind: "set", value: stmt });
     else setUnreadable(true);
+    return Boolean(stmt);
   };
 
   return (
     <div
-      className="relative w-full"
+      // The serif the proof rows draw statements in, so the field reads as
+      // the finished row and objects drawn with `geometryText` fit the text
+      // they stand for.
+      className="relative w-full font-notoSerif"
       onClick={(event) => event.stopPropagation()}
     >
       <div className="relative w-full overflow-hidden">
@@ -372,8 +429,10 @@ export const StmtField = ({ initial, onDone }: StmtFieldProps) => {
           onSelect={syncCaret}
           onScroll={syncCaret}
           onKeyDown={(event) => {
-            if (event.key === "Enter") commit();
-            if (event.key === "Escape") finish(null);
+            // An unreadable statement stays open: Shift + Enter doesn't
+            // go on to add a step, which would throw the typing away.
+            if (event.key === "Enter" && !commit()) event.stopPropagation();
+            if (event.key === "Escape") finish(KEEP);
           }}
           onBlur={commit}
           className={STMT_INPUT_CLASS}
