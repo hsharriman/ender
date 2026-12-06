@@ -10,6 +10,7 @@ import {
   FieldToken,
   formatObjects,
   isTyping,
+  objectSymbolText,
   scanTokens,
   tokensText,
 } from "../../core/studentSyntax/fieldTokens";
@@ -24,7 +25,9 @@ import {
   angleStr,
   arcStr,
   circleStr,
+  resizedStrs,
   segmentStr,
+  strs,
   triangleStr,
 } from "../../core/geometryText";
 
@@ -165,9 +168,14 @@ interface StmtFieldProps {
   onDone: (edit: FieldEdit<Stmt>) => void;
 }
 
-/** The statement input: its own letters are hidden, so the copy under it shows. */
+/**
+ * The statement input: its own letters are hidden, so the copy under it
+ * shows.  Selected letters stay hidden too (the browser would otherwise
+ * draw them in its selection colour over the copy); only the highlight
+ * behind them shows.
+ */
 const STMT_INPUT_CLASS =
-  "relative w-full p-0 m-0 border-0 bg-transparent [font:inherit] text-transparent caret-blue-600 placeholder:text-slate-400 placeholder:italic placeholder:font-normal focus:outline-none focus:ring-0";
+  "relative w-full p-0 m-0 border-0 bg-transparent [font:inherit] text-transparent selection:text-transparent selection:bg-blue-300/50 caret-blue-600 placeholder:text-slate-400 placeholder:italic placeholder:font-normal focus:outline-none focus:ring-0";
 
 /** How long typing must stop before the object being typed is finished. */
 const PAUSE_MS = 700;
@@ -232,13 +240,21 @@ const TokenView = ({
   token: FieldToken;
   /** Being typed and not paused: a bad object is not yet marked. */
   typing: boolean;
-  /** The cursor is on it: it shows as written, to edit. */
+  /** The cursor is on it: an arc, or words not yet rewritten, show as typed. */
   atCaret: boolean;
   /** The input's font, to size a finished object to the text it stands for. */
   font: string;
 }) => {
   if (token.kind === "object") {
-    const drawn = atCaret
+    // Under the cursor, an object shows as typed while it is still words
+    // ("tri ABC"), and an arc always does, since it reads differently drawn
+    // (AB under a curve) from typed (⌒OAB).  Others keep their drawn form,
+    // so their symbols don't change size as the cursor moves.
+    const asTyped =
+      atCaret &&
+      (token.object.type === Obj.Arc ||
+        token.source !== objectSymbolText(token.object));
+    const drawn = asTyped
       ? null
       : objectText(token.object.type, token.object.v);
     if (drawn === null)
@@ -264,7 +280,33 @@ const TokenView = ({
         {token.source}
       </span>
     );
+  const symbol = RELATION_SYMBOLS[token.source];
+  if (symbol)
+    // Drawn at the size the proof text draws it, in a box as wide as the
+    // hidden character so the letters after it still line up.
+    return (
+      <span
+        className="inline-flex justify-center whitespace-nowrap"
+        style={{ width: textWidth(token.source, font) }}
+      >
+        {symbol}
+      </span>
+    );
   return <>{token.source}</>;
+};
+
+/** Relation symbols, sized as the proof rows draw them (`resizedStrs`). */
+const RELATION_SYMBOLS: Record<string, React.ReactNode> = {
+  [strs.congruent]: resizedStrs.congruent,
+  // Without the spaces `resizedStrs` puts around it: the student types
+  // their own, and the box is only as wide as the symbol.
+  [strs.parallel]: React.cloneElement(
+    resizedStrs.parallel as React.ReactElement,
+    {},
+    strs.parallel,
+  ),
+  [strs.perpendicular]: resizedStrs.perpendicular,
+  [strs.similar]: resizedStrs.similar,
 };
 
 /**

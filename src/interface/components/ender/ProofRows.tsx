@@ -150,7 +150,8 @@ export class ProofRows extends React.Component<ProofRowsProps, ProofRowsState> {
         >
           <div className="flex flex-row justify-start gap-8 align-baseline items-baseline ml-2 border-slate-800">
             <div className="font-semibold ">{`${premise}:`} </div>
-            {item.v(this.props.active === item.k)}
+            {/* Drawn as active, so segment and arc overlines stay black. */}
+            {item.v(true)}
           </div>
         </button>
       </div>
@@ -287,7 +288,8 @@ class ProofRow extends React.Component<ProofRowProps, ProofRowState> {
 
   private textClr = () => {
     let css = this.props.isActive
-      ? `text-slate-900 font-semibold stroke-slate-900 `
+      ? // Black, not bold: some symbols look worse in bold.
+        `text-black `
       : this.props.depends
         ? `text-slate-800 `
         : `text-slate-400 `;
