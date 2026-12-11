@@ -21,6 +21,16 @@ export const OBJECT_SYMBOLS: Record<string, string> = {
   [Obj.Arc]: "⌒",
 };
 
+const STAND_INS: Record<string, readonly string[]> = {
+  [strs.angle]: ["<"],
+  [strs.congruent]: ["="],
+  [strs.parallel]: ["||"],
+  [strs.similar]: ["~"],
+};
+
+export const withStandIns = (words: readonly string[]): string[] =>
+  words.flatMap((word) => [word, ...(STAND_INS[word] ?? [])]);
+
 export const BARE_OBJECTS: Record<number, string> = {
   1: Obj.Point,
   2: Obj.Segment,
@@ -29,21 +39,13 @@ export const BARE_OBJECTS: Record<number, string> = {
 export const WORDS = {
   cong: [
     strs.congruent,
-    "=",
     "is congruent to",
     "congruent to",
     "congruent",
     "cong",
     "con",
   ],
-  para: [
-    strs.parallel,
-    "||",
-    "is parallel to",
-    "parallel to",
-    "parallel",
-    "para",
-  ],
+  para: [strs.parallel, "is parallel to", "parallel to", "parallel", "para"],
   perp: [
     strs.perpendicular,
     "is perpendicular to",
@@ -51,7 +53,7 @@ export const WORDS = {
     "perpendicular",
     "perp",
   ],
-  sim: ["~", "is similar to", "similar to", "similar", "sim"],
+  sim: [strs.similar, "is similar to", "similar to", "similar", "sim"],
   is: ["is", ""],
   are: ["are", ""],
   and: ["and", ""],

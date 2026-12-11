@@ -5,61 +5,73 @@ import {
   diagramAspectFor,
   interactiveLayoutFromProofObj,
 } from "interface/core/grammarToLayout/proofObjLayout";
+import { loadProof } from "interface/problems/proofFiles";
+import { PROBLEMS } from "interface/problems/problems";
 import { isGiven } from "interface/theorems/reasons";
+import { stepFrameId } from "interface/theorems/utils";
 import React from "react";
 import { Link, NavLink } from "react-router-dom";
-import CIRC_1 from "../../checker/proofs/examples/circ_1.txt?raw";
-import CIRC_2 from "../../checker/proofs/examples/circ_2.txt?raw";
-import OVERLAP from "../../checker/proofs/examples/overlap.txt?raw";
-import RHOMBUS from "../../checker/proofs/examples/rhombusOutside.txt?raw";
-import S1_C1 from "../../checker/proofs/examples/s1c1.txt?raw";
-import S1_C2 from "../../checker/proofs/examples/s1c2.txt?raw";
-import S1_C3 from "../../checker/proofs/examples/s1c3.txt?raw";
-import S1_IN1 from "../../checker/proofs/examples/s1inc1.txt?raw";
-import S1_IN2 from "../../checker/proofs/examples/s1inc2.txt?raw";
-import S1_IN3 from "../../checker/proofs/examples/s1inc3.txt?raw";
-import S2_C1 from "../../checker/proofs/examples/s2c1.txt?raw";
-import S2_C2 from "../../checker/proofs/examples/s2c2.txt?raw";
-import S2_IN1 from "../../checker/proofs/examples/s2inc1.txt?raw";
-import S2_IN2 from "../../checker/proofs/examples/s2inc2.txt?raw";
-import TUTORIAL_2 from "../../checker/proofs/examples/tutinc.txt?raw";
-import TUTORIAL_1 from "../../checker/proofs/examples/tutorial.txt?raw";
 import ender from "../assets/ender.png";
 import { StaticAppPageProps } from "../components/ender/StaticAppPage";
 import { StaticDiagram } from "../components/ender/StaticDiagram";
 import { AspectRatio } from "../core/diagramSvg/svgTypes";
 import { staticLayout } from "../core/grammarToLayout/setupLayout";
 
-/** A gallery proof: its text, and its key in the harness's proof list. */
-interface ExampleProof {
+interface ExampleEntry {
   key: string;
-  source: string;
+  proof: string;
+  link: string;
+  question?: string;
 }
 
-/** What a gallery tile draws, once the checker has read the proof. */
 interface ExampleTile {
   title: string;
   ctx: StaticAppPageProps["ctx"];
   diagramAspect: AspectRatio;
-  /** The frame after the givens, so the tile shows the given marks. */
   frame: string;
   hasMistake: boolean;
 }
 
 export interface ExamplesProps {}
 export interface ExamplesState {
-  /** Indexed like `proofs`; null until the checker has read that proof. */
-  tiles: Array<ExampleTile | null>;
+  tiles: Record<string, ExampleTile>;
 }
 
-const example = (file: string, source: string): ExampleProof => ({
-  key: `examples/${file}`,
-  source,
+const EXAMPLES: ExampleEntry[] = [
+  "s1c1.txt",
+  "tutorial.txt",
+  "tutinc.txt",
+  "s1c2.txt",
+  "s1inc1.txt",
+  "s1c3.txt",
+  "s1inc2.txt",
+  "s1inc3.txt",
+  "s2c1.txt",
+  "s2c2.txt",
+  "s2inc1.txt",
+  "s2inc2.txt",
+  "overlap.txt",
+  "circ_2.txt",
+  "circ_1.txt",
+  "rhombusOutside.txt",
+].map((file) => {
+  const proof = `examples/${file}`;
+  return {
+    key: proof,
+    proof,
+    link: `/ender/harness?proof=${encodeURIComponent(proof)}`,
+  };
 });
 
-/** Run the checker on a proof and lay out its figure for a tile. */
-const buildTile = async ({ source }: ExampleProof): Promise<ExampleTile> => {
-  const report = await checkVerifiedReport(source);
+const QUESTIONS: ExampleEntry[] = PROBLEMS.map((problem) => ({
+  key: `problem:${problem.id}`,
+  proof: problem.proof,
+  link: `/ender/harness?problem=${encodeURIComponent(problem.id)}`,
+  question: problem.question,
+}));
+
+const buildTile = async (proofKey: string): Promise<ExampleTile> => {
+  const report = await checkVerifiedReport(await loadProof(proofKey));
   if (!report.presentation) throw new Error("proof did not parse");
   const proof = presentationToProofObj(report.presentation, report.rays);
   const ctx = presentationContent(proof);
@@ -69,54 +81,28 @@ const buildTile = async ({ source }: ExampleProof): Promise<ExampleTile> => {
     title: layout.title,
     ctx: (staticLayout(layout).props as StaticAppPageProps).ctx,
     diagramAspect: diagramAspectFor(proof),
-    frame: `s${givens}`,
+    frame: stepFrameId(givens),
     hasMistake: report.verdict !== "accepted",
   };
 };
 
 export class Examples extends React.Component<ExamplesProps, ExamplesState> {
-  private proofs: ExampleProof[];
+  state: ExamplesState = { tiles: {} };
   private unmounted = false;
-
-  constructor(props: ExamplesProps) {
-    // add other proofs to examples
-    super(props);
-    this.proofs = [
-      example("s1c1.txt", S1_C1),
-      example("tutorial.txt", TUTORIAL_1),
-      example("tutinc.txt", TUTORIAL_2),
-      example("s1c2.txt", S1_C2),
-      example("s1inc1.txt", S1_IN1),
-      example("s1c3.txt", S1_C3),
-      example("s1inc2.txt", S1_IN2),
-      example("s1inc3.txt", S1_IN3),
-      example("s2c1.txt", S2_C1),
-      example("s2c2.txt", S2_C2),
-      example("s2inc1.txt", S2_IN1),
-      example("s2inc2.txt", S2_IN2),
-      example("overlap.txt", OVERLAP),
-      example("circ_2.txt", CIRC_2),
-      example("circ_1.txt", CIRC_1),
-      example("rhombusOutside.txt", RHOMBUS),
-    ];
-    this.state = { tiles: this.proofs.map(() => null) };
-  }
 
   componentDidMount = () => {
     // StrictMode remounts the same instance after unmounting it.
     this.unmounted = false;
-    this.proofs.forEach((proof, idx) => {
-      buildTile(proof)
+    [...EXAMPLES, ...QUESTIONS].forEach((entry) => {
+      buildTile(entry.proof)
         .then((tile) => {
           if (this.unmounted) return;
-          this.setState((prev) => {
-            const tiles = [...prev.tiles];
-            tiles[idx] = tile;
-            return { tiles };
-          });
+          this.setState((prev) => ({
+            tiles: { ...prev.tiles, [entry.key]: tile },
+          }));
         })
         .catch((err) =>
-          console.error(`Could not load example ${proof.key}:`, err),
+          console.error(`Could not load example ${entry.proof}:`, err),
         );
     });
   };
@@ -125,26 +111,26 @@ export class Examples extends React.Component<ExamplesProps, ExamplesState> {
     this.unmounted = true;
   };
 
-  renderExampleTile = (proof: ExampleProof, idx: number) => {
-    const tile = this.state.tiles[idx];
+  renderTile = (entry: ExampleEntry) => {
+    const tile = this.state.tiles[entry.key];
     return (
       <Link
-        key={proof.key}
-        to={`/ender/harness?proof=${encodeURIComponent(proof.key)}`}
-        className="m-4 w-72 h-72 border-2 bg-slate-50 shadow-md rounded-md flex flex-col"
+        key={entry.key}
+        to={entry.link}
+        className="m-4 w-72 min-h-72 border-2 bg-slate-50 shadow-md rounded-md flex flex-col"
       >
         <div className="w-full flex justify-between border-b-2 border-slate-500 border-dotted bg-slate-50 font-mono text-xs py-1 px-2">
-          {tile?.title ?? proof.key}
-          {tile?.hasMistake && (
+          {tile?.title ?? entry.proof}
+          {tile?.hasMistake && !entry.question && (
             <div className="font-mono text-orange-500 font-bold text-xs">
               {"[M]"}
             </div>
           )}
         </div>
-        <div className="flex justify-center items-center w-full h-full flex-col">
+        <div className="flex justify-center items-center w-full flex-1 flex-col">
           {tile ? (
             <StaticDiagram
-              svgIdSuffix={`example-${idx}`}
+              svgIdSuffix={`example-${entry.key.replace(/[^\w-]/g, "-")}`}
               width="260px"
               height="auto"
               ctx={tile.ctx}
@@ -155,6 +141,11 @@ export class Examples extends React.Component<ExamplesProps, ExamplesState> {
             <div className="text-xs italic text-slate-400">Loading...</div>
           )}
         </div>
+        {entry.question && (
+          <div className="border-t border-slate-300 px-2 py-1 text-sm text-slate-700">
+            {entry.question}
+          </div>
+        )}
       </Link>
     );
   };
@@ -184,7 +175,14 @@ export class Examples extends React.Component<ExamplesProps, ExamplesState> {
             </div>
           </div>
           <div className="flex flex-row flex-wrap">
-            {this.proofs.map(this.renderExampleTile)}
+            {EXAMPLES.map(this.renderTile)}
+          </div>
+          <hr className="my-8 border-t-2 border-slate-300" />
+          <div className="font-notoSans font-medium text-slate-700 text-2xl mb-2">
+            Questions
+          </div>
+          <div className="flex flex-row flex-wrap">
+            {QUESTIONS.map(this.renderTile)}
           </div>
         </div>
       </>

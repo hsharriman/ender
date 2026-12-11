@@ -18,6 +18,7 @@ import {
 } from "interface/problems/problems";
 import { Diagnoses, diagnoseSteps } from "interface/core/diagnosis/steps";
 import { GIVEN_ID, stepFrameId, stepRowOf } from "interface/theorems/utils";
+import { loadProof, PROOF_KEYS } from "interface/problems/proofFiles";
 import {
   clearStep,
   deleteStep,
@@ -67,20 +68,12 @@ import {
   staticLayout,
 } from "../core/grammarToLayout/setupLayout";
 
-const allProofUrls = import.meta.glob("/src/checker/proofs/**/*.txt", {
-  query: "?url",
-  import: "default",
-  eager: true,
-}) as Record<string, string>;
+type ProofOption = { key: string; label: string };
 
-type ProofOption = { key: string; label: string; url: string };
-
-const proofOptions: ProofOption[] = Object.entries(allProofUrls)
-  .map(([path, url]) => {
-    const relative = path.replace("/src/checker/proofs/", "");
-    return { key: relative, label: relative, url };
-  })
-  .sort((a, b) => a.label.localeCompare(b.label));
+const proofOptions: ProofOption[] = PROOF_KEYS.map((key) => ({
+  key,
+  label: key,
+}));
 
 /** First path segment (the grouping directory), or null for a loose proof. */
 function proofGroupDir(key: string): string | null {
@@ -386,10 +379,7 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
   private fetchSelectedProof(selectedProofKey: string): void {
     this.selectedProofFetchGen += 1;
     const gen = this.selectedProofFetchGen;
-    const selected = proofOptions.find((p) => p.key === selectedProofKey);
-    if (!selected) return;
-    fetch(selected.url)
-      .then((r) => r.text())
+    loadProof(selectedProofKey)
       .then((txt) => {
         if (gen !== this.selectedProofFetchGen) return;
         this.fillsSinceEdit = 0;
@@ -398,7 +388,7 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
       .catch((err) => {
         if (gen !== this.selectedProofFetchGen) return;
         this.setState({
-          statusMessage: `Failed to load ${selected.label}: ${String(err)}`,
+          statusMessage: `Failed to load ${selectedProofKey}: ${String(err)}`,
           proofWideIssues: [],
           unacceptedSteps: new Map(),
         });

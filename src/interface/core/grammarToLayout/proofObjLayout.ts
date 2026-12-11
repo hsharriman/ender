@@ -15,8 +15,9 @@ import {
   applyPremisesObjects,
   applyStmtAdditions,
   buildCongruenceTickTracker,
-} from "./proofObjDiagramAdditions";
-import { stmtListToText, stmtToText } from "./proofObjText";
+  stmtListToText,
+  stmtToText,
+} from "./statementViews";
 
 const normalizeStepNumber = (step: ProofStep, fallback: number): number => {
   const raw = step.stepNumber ?? "";
@@ -45,20 +46,10 @@ export const interactiveLayoutFromProofObj = (
   const proofSteps = proof.steps.filter((s) => s.type === "proof");
   const proveStmt =
     proof.goal ?? proof.steps.find((s) => s.type === "goal")?.statement;
-  const isConRightStmt = (stmt?: Stmt): boolean =>
-    stmt?.function === "con_right";
-
-  // const isVertAngReason = (reasonFunction?: string): boolean =>
-  //   (reasonFunction ?? "").toLowerCase() === "vert_ang";
-
   const tickTracker = buildCongruenceTickTracker(
     [
       ...givenSteps.map((s) => s.statement),
-      ...proofSteps.map((s) =>
-        s.statement?.function === "con_ang" && isConRightStmt(s.statement)
-          ? undefined
-          : s.statement,
-      ),
+      ...proofSteps.map((s) => s.statement),
       proveStmt,
     ],
     ctx,
@@ -138,15 +129,10 @@ export const interactiveLayoutFromProofObj = (
     const dependencyStatements = dependsOn
       .filter((n) => n !== "?")
       .map((n) => proofSteps[Number(n) - 1])
-      .filter((depStep): depStep is ProofStep => Boolean(depStep?.statement))
-      .map((depStep) => ({
-        stmt: depStep.statement as Stmt,
-        isRightAngleEquality: isConRightStmt(depStep.statement),
-      }));
+      .flatMap((depStep) => (depStep?.statement ? [depStep.statement] : []));
 
     const isGivenReason =
       (step.reason?.function ?? "").toLowerCase() === "given";
-    const isRightAngleEqualityStep = isConRightStmt(step.statement);
     // Future rich Rocq reports can attach theorem-relevant diagram dependencies.
     const intSegDep = step.diagramDeps?.find(
       (d) => d.statement.function === "intersect_seg",
@@ -154,9 +140,6 @@ export const interactiveLayoutFromProofObj = (
     const transversalDeps =
       step.diagramDeps?.filter((d) => d.statement.function === "transversal") ??
       [];
-    // const hasVertAngDiagramHighlight =
-    //   isVertAngReason(step.reason?.function) &&
-    //   intersectSegDep?.statement.arguments?.length === 3;
 
     const hint = step.stepNumber
       ? stepHints?.get(String(parseInt(step.stepNumber, 10)))
@@ -182,9 +165,7 @@ export const interactiveLayoutFromProofObj = (
           mode === SVGModes.Derived
             ? SVGModes.Inconsistent
             : mode;
-        applyStmtObjects(ctx, frame, conclusionMode, step.statement, {
-          isRightAngleEquality: isRightAngleEqualityStep,
-        });
+        applyStmtObjects(ctx, frame, conclusionMode, step.statement);
       },
       highlight:
         !isGivenReason &&
@@ -193,9 +174,7 @@ export const interactiveLayoutFromProofObj = (
           hasHint)
           ? ({ ctx, frame }) => {
               dependencyStatements.forEach((dep) =>
-                applyStmtObjects(ctx, frame, SVGModes.ReliesOn, dep.stmt, {
-                  isRightAngleEquality: dep.isRightAngleEquality,
-                }),
+                applyStmtObjects(ctx, frame, SVGModes.ReliesOn, dep),
               );
 
               if (intSegDep) {
