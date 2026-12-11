@@ -159,15 +159,6 @@ const oneStepWitness = (
   return undefined;
 };
 
-/** Statement names a fact of name `actual` can stand in for. */
-const standsFor = (expected: string, actual: string) =>
-  expected === actual ||
-  (expected === "con_ang" && ["con_right", "ref_ang"].includes(actual)) ||
-  (expected === "con_seg" && actual === "ref_seg") ||
-  (expected === "ref_ang" && actual === "con_ang") ||
-  (expected === "ref_seg" && actual === "con_seg") ||
-  (expected === "parallelogram" && ["rectangle", "rhombus"].includes(actual));
-
 /** `expected` with each argument its matcher ignores taken from `stated`. */
 const withFree = (expected: string, stated: string): string => {
   const want = parseStatementText(expected);
@@ -187,18 +178,18 @@ const withFree = (expected: string, stated: string): string => {
 const fill =
   (matches: Matches) =>
   (slot: TemplateSlot, stated: string): string | undefined => {
-    const statedName = nameOf(stated);
-    for (const expected of slot.statements) {
-      if (!standsFor(nameOf(expected), statedName)) continue;
-      if (matches(slot.matcher, expected, stated))
-        return withFree(expected, stated);
-    }
-    return undefined;
+    const expected = slot.statements.find((e) =>
+      matches(slot.matcher, e, stated),
+    );
+    return expected && withFree(expected, stated);
   };
 
 /** A reason written with placeholder citations, for asking its templates. */
-const placeholder = (name: string, arity: number) =>
-  reasonText({ function: name, arguments: Array<string>(arity).fill("1") });
+export const placeholder = (name: string, arity: number, citation = "1") =>
+  reasonText({
+    function: name,
+    arguments: Array<string>(arity).fill(citation),
+  });
 
 /**
  * The templates of the step's reason and of every other reason that

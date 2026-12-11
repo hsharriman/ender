@@ -13,20 +13,24 @@ export const perpendicular = (
 );
 
 // for static text
-export const segmentStr = (s: string, active: boolean) => (
+export const segmentStr = (
+  s: string,
+  active: boolean,
+  borderClass?: string,
+) => (
   <span
     className={`font-notoSerif border-t-2 ${
-      active ? "border-black" : "border-slate-400"
+      borderClass ?? (active ? "border-black" : "border-slate-400")
     }`}
   >
     {s}
   </span>
 );
 // for static text — curved overline matches the arc notation students write above endpoint labels
-export const arcStr = (a: string, active: boolean) => (
+export const arcStr = (a: string, active: boolean, borderClass?: string) => (
   <span
     className={`font-notoSerif border-t-2 ${
-      active ? "border-black" : "border-slate-400"
+      borderClass ?? (active ? "border-black" : "border-slate-400")
     }`}
     style={{
       display: "inline-block",
@@ -39,7 +43,7 @@ export const arcStr = (a: string, active: boolean) => (
 // for static text
 export const circleStr = (c: string) => (
   <span className="font-notoSerif">
-    <span className="text-l leading-4 font-semibold">{`⊙`}</span>
+    <span className="text-l leading-4 font-semibold">{strs.circle}</span>
     {c}
   </span>
 );
@@ -65,6 +69,7 @@ export const strs = {
   parallel: "\u2225",
   comma: ",\t",
   triangle: "\u25B3",
+  circle: "\u2299",
   right: " = 90°",
   perpendicular: "\u22A5",
 };

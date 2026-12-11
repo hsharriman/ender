@@ -1,5 +1,5 @@
 import { isGiven, ReasonVis } from "interface/theorems/reasons";
-import { GIVEN_ID, PROVE_ID } from "../../theorems/utils";
+import { GIVEN_ID, PROVE_ID, stepFrameId } from "../../theorems/utils";
 import { SVGModes } from "../types/diagramTypes";
 import { LayoutProps, ProofMeta } from "../types/layoutTypes";
 import { ProofTextItem, StaticProofTextItem } from "../types/stepTypes";
@@ -20,7 +20,7 @@ export const staticLayout = (proofMeta: LayoutProps): ProofMeta => {
     if (step.reason.body !== "" && !isGiven(step.reason)) {
       reasons.push(step.reason);
     }
-    const s = ctx.addFrame(`s${i + 1}`);
+    const s = ctx.addFrame(stepFrameId(i + 1));
     step.diagram(ctx, s);
   });
   return {
@@ -67,20 +67,22 @@ export const interactiveLayout = (proofMeta: LayoutProps): ProofMeta => {
   let prevStep = proofMeta.givens;
   proofMeta.steps.forEach((step, i) => {
     let textMeta = {};
-    const s = ctx.addFrame(`s${i + 1}`);
-    additionCtx.addFrame(`s${i + 1}`);
+    const s = ctx.addFrame(stepFrameId(i + 1));
+    additionCtx.addFrame(stepFrameId(i + 1));
     step.unfocused({ ctx, frame: s });
 
     step.additions({ ctx: additionCtx, frame: s, mode: SVGModes.Derived });
 
     if (step.dependsOn) {
-      const depIds = step.dependsOn.map((i) => (i === "?" ? "?" : `s${i}`));
+      const depIds = step.dependsOn.map((i) =>
+        i === "?" ? "?" : stepFrameId(i),
+      );
       ctx.reliesOn(s, depIds);
       textMeta = { dependsOn: new Set(depIds) };
     }
     // setup highlighting for interactive diagrams
     if (step.highlight) {
-      highlightCtx.addFrame(`s${i + 1}`);
+      highlightCtx.addFrame(stepFrameId(i + 1));
       step.highlight({ ctx: highlightCtx, frame: s });
     }
 

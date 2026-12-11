@@ -45,6 +45,9 @@ export const parseObject = (raw: string): ParseObj => {
   throw new Error(`Unsupported presentation object: ${raw}`);
 };
 
+export const pointCount = (type: ParseObj["type"]): number | undefined =>
+  OBJECT_NAMES.find((n) => n.type === type)?.points;
+
 /** The name an object is written with: `parseObject` read backwards. */
 export const objectName = (object: ParseObj): string =>
   (OBJECT_NAMES.find((n) => n.type === object.type)?.prefix ?? "") + object.v;

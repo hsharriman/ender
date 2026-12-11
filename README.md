@@ -280,3 +280,17 @@ The web interface is built with [Vite](https://vitejs.dev/). `vite.config.ts` se
 | `npm run preview`                | Serve the `dist/` build locally                                                    |
 | `npm test` / `npm run test-core` | Run [Jest](https://jestjs.io/) (see `jest.config.js`)                              |
 | `npm run deploy`                 | Rebuild the Wasm checker, build, and publish `dist/` (checker included) to the `gh-pages` branch; run inside `nix develop` |
+
+## Deploying to GitHub Pages
+
+```bash
+nix develop -c npm run deploy
+```
+
+This rebuilds the Wasm checker (`make -C rocq wasm`), builds the site
+(`npm run build`), and pushes `dist/`, with the checker bundled under
+`ghost-checker-wasm/`, to the `gh-pages` branch of `origin`. GitHub Pages
+serves that branch at the `homepage` in `package.json`
+(https://hsharriman.github.io/ender). Run it inside `nix develop`, which
+supplies the Rocq toolchain and a working `git`, and with push access to
+`origin`.

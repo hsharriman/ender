@@ -10,7 +10,29 @@ import {
   preloadVerifiedChecker,
 } from "checker/verified/wasmLoader";
 import { ProofContent } from "geometry-object";
+import {
+  ALL_FEATURES,
+  problemById,
+  problemFor,
+  ProblemFeatures,
+} from "interface/problems/problems";
 import { Diagnoses, diagnoseSteps } from "interface/core/diagnosis/steps";
+import { GIVEN_ID, stepFrameId, stepRowOf } from "interface/theorems/utils";
+import {
+  clearStep,
+  deleteStep,
+  insertStepAfter,
+  setStepPart,
+  StepEditor,
+  stepText,
+} from "interface/core/stepSource";
+import {
+  fillSteps,
+  unfilledReason,
+} from "interface/core/studentSyntax/fillCitations";
+import { reasonOption } from "interface/core/studentSyntax/reasonOptions";
+import { stmtWords } from "interface/core/studentSyntax/stmtWords";
+import { parseStatementText, stmtText } from "checker/grammar/syntax";
 import { presentationContent } from "interface/core/grammarToLayout/presentationContent";
 import {
   diagramAspectFor,
@@ -103,9 +125,14 @@ const ungroupedProofs = proofOptions.filter((p) => !groupedKeys.has(p.key));
 
 /** The proof named by `?proof=<key>` (a path under proofs/), if there is one. */
 const requestedProofKey = (): string | undefined => {
-  const key = new URLSearchParams(window.location.search).get("proof");
+  const params = new URLSearchParams(window.location.search);
+  const key =
+    problemById(params.get("problem") ?? "")?.proof ?? params.get("proof");
   return proofOptions.find((p) => p.key === key)?.key;
 };
+
+const reasonName = (reason: string): string =>
+  reason.match(/^\s*([a-z_]+)/)?.[1] ?? "";
 
 const DEFAULT_PROOF_KEY =
   proofOptions.find((p) => p.key.endsWith("tutorial.txt"))?.key ??
@@ -122,6 +149,7 @@ type ProofObjHarnessState = {
   parseVersion: number;
   statusMessage: string;
   accepted: boolean;
+  acceptedSource: string | null;
   incorrectSteps: Set<string>;
   wrongDeps: WrongDependencies;
   hints: Map<string, StepHint>;
@@ -131,7 +159,18 @@ type ProofObjHarnessState = {
   proofWideIssues: string[];
   unacceptedSteps: Map<string, VerifiedStepReport>;
   proofParseSucceeded: boolean;
+  features: ProblemFeatures;
 };
+
+const featuresFor = (proofKey: string): ProblemFeatures => ({
+  ...(problemFor(proofKey)?.features ?? ALL_FEATURES),
+});
+
+const FEATURE_LABELS: Array<[keyof ProblemFeatures, string]> = [
+  ["reasonDefinitions", "Reason definitions"],
+  ["reliesOn", "Relies-on arrows"],
+  ["updatingDiagram", "Updating diagram"],
+];
 
 export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
   editorRef = createRef<HTMLDivElement>();
@@ -142,19 +181,25 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
   private proofParseGeneration = 0;
   private editorOutsideMouseDownHandler: ((event: MouseEvent) => void) | null =
     null;
+  private activeFrame = GIVEN_ID;
+  private checkNow = false;
+  private fillsSinceEdit = 0;
 
   constructor(props: object) {
     super(props);
+    const selectedProofKey = requestedProofKey() ?? DEFAULT_PROOF_KEY;
     this.state = {
       isEditorOpen: true,
       isInteractiveLayout: true,
-      selectedProofKey: requestedProofKey() ?? DEFAULT_PROOF_KEY,
+      selectedProofKey,
+      features: featuresFor(selectedProofKey),
       proofText: "",
       lastGoodProof: null,
       lastGoodCtx: null,
       parseVersion: 0,
       statusMessage: "Loading proof...",
       accepted: false,
+      acceptedSource: null,
       incorrectSteps: new Set(),
       wrongDeps: new Map(),
       hints: new Map(),
@@ -211,6 +256,8 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
     }
     if (!this.state.proofText.trim()) return;
     const generation = ++this.proofParseGeneration;
+    const delay = this.checkNow ? 0 : 500;
+    this.checkNow = false;
     this.proofParseTimeoutId = window.setTimeout(async () => {
       this.proofParseTimeoutId = null;
       try {
@@ -227,6 +274,7 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
           this.setState({
             statusMessage: summarizeReport(report),
             accepted: false,
+            acceptedSource: null,
             proofWideIssues: nextProofIssues,
             unacceptedSteps: new Map(),
             incorrectSteps: new Set(),
@@ -236,6 +284,14 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
             diagnoses: new Map(),
             proofParseSucceeded: false,
           });
+          return;
+        }
+        const filled = await this.fillCitations(report, source);
+        if (generation !== this.proofParseGeneration) return;
+        if (filled !== source && this.fillsSinceEdit < 10) {
+          this.fillsSinceEdit += 1;
+          this.checkNow = true;
+          this.setState({ proofText: filled });
           return;
         }
         const proof = presentationToProofObj(report.presentation, report.rays);
@@ -263,6 +319,7 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
           proofWideIssues: nextProofIssues,
           statusMessage: summarizeReport(report),
           accepted: report.verdict === "accepted",
+          acceptedSource: report.verdict === "accepted" ? source : null,
           lastGoodProof: proof,
           lastGoodCtx: ctx,
           incorrectSteps: rejected,
@@ -278,6 +335,7 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
         this.setState({
           statusMessage: err instanceof Error ? err.message : String(err),
           accepted: false,
+          acceptedSource: null,
           proofWideIssues: [],
           unacceptedSteps: new Map(),
           incorrectSteps: new Set(),
@@ -288,8 +346,22 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
           proofParseSucceeded: false,
         });
       }
-    }, 500);
+    }, delay);
   }
+
+  private fillCitations = async (
+    report: VerifiedCheckReport,
+    source: string,
+  ): Promise<string> => {
+    if (!report.steps.some((step) => step.status !== "accepted")) return source;
+    const session = await openCheckerSession(source);
+    if (!session) return source;
+    try {
+      return fillSteps(session, report, source);
+    } finally {
+      session.close();
+    }
+  };
 
   /**
    * Ask the checker what each rejected triangle criterion was missing.  Only
@@ -320,6 +392,7 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
       .then((r) => r.text())
       .then((txt) => {
         if (gen !== this.selectedProofFetchGen) return;
+        this.fillsSinceEdit = 0;
         this.setState({ proofText: txt });
       })
       .catch((err) => {
@@ -349,6 +422,69 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
     };
     document.addEventListener("mousedown", this.editorOutsideMouseDownHandler);
   }
+
+  private stepNumberOf = (k: string): string | undefined => {
+    const row = stepRowOf(k);
+    if (!row) return undefined;
+    const proofSteps =
+      this.state.lastGoodProof?.steps.filter((s) => s.type === "proof") ?? [];
+    return proofSteps[row - 1]?.stepNumber;
+  };
+
+  private rewrite = (edit: (source: string) => string) => {
+    this.checkNow = true;
+    this.fillsSinceEdit = 0;
+    this.setState((prev) => ({ proofText: edit(prev.proofText) }));
+  };
+
+  private editStep = (
+    k: string,
+    edit: (source: string, n: string) => string,
+  ) => {
+    const n = this.stepNumberOf(k);
+    if (n) this.rewrite((source) => edit(source, n));
+  };
+
+  private stepEditor: StepEditor = {
+    textOf: (k) => {
+      const n = this.stepNumberOf(k);
+      const written = n ? stepText(this.state.proofText, n) : undefined;
+      if (!written) return undefined;
+      const stmt = parseStatementText(written.stmt);
+      return {
+        reason:
+          reasonOption(reasonName(written.reason))?.title ?? written.reason,
+        stmt: (stmt && stmtWords(stmt)) ?? written.stmt,
+      };
+    },
+    onReason: (k, name) =>
+      this.editStep(k, (source, n) =>
+        setStepPart(source, n, "reason", unfilledReason(name)),
+      ),
+    onStmt: (k, stmt) =>
+      this.editStep(k, (source, n) => {
+        const name = reasonName(stepText(source, n)?.reason ?? "");
+        const withStmt = setStepPart(source, n, "stmt", stmtText(stmt));
+        return name
+          ? setStepPart(withStmt, n, "reason", unfilledReason(name))
+          : withStmt;
+      }),
+    onClearPart: (k, part) =>
+      this.editStep(k, (source, n) => setStepPart(source, n, part, "")),
+    onClear: (k) => this.editStep(k, clearStep),
+    onDelete: (k) => {
+      const row = stepRowOf(k) ?? 0;
+      this.activeFrame = row > 1 ? stepFrameId(row - 1) : GIVEN_ID;
+      this.editStep(k, deleteStep);
+    },
+    onInsertAfter: (k) => {
+      const row = stepRowOf(k);
+      const n = row ? this.stepNumberOf(k) : "0";
+      if (!n) return;
+      this.activeFrame = stepFrameId((row ?? 0) + 1);
+      this.rewrite((source) => insertStepAfter(source, n));
+    },
+  };
 
   private getLayouts(): {
     interactive: InteractiveAppPageProps & { diagramAspect: AspectRatio };
@@ -459,11 +595,35 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
             <div className="font-semibold text-sm mb-2">
               Live Proof Text Editor
             </div>
+            <div className="mb-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {FEATURE_LABELS.map(([feature, label]) => (
+                <label
+                  key={feature}
+                  className="flex items-center gap-1 cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={this.state.features[feature]}
+                    onChange={(e) => {
+                      const on = e.target.checked;
+                      this.setState((prev) => ({
+                        features: { ...prev.features, [feature]: on },
+                      }));
+                    }}
+                  />
+                  {label}
+                </label>
+              ))}
+            </div>
             <select
               className="mb-2 border border-slate-300 rounded px-2 py-1 text-sm"
               value={selectedProofKey}
               onChange={(e) =>
-                this.setState({ selectedProofKey: e.target.value })
+                this.setState({
+                  selectedProofKey: e.target.value,
+                  features: featuresFor(e.target.value),
+                  acceptedSource: null,
+                })
               }
             >
               {ungroupedProofs.map((proof) => (
@@ -483,7 +643,10 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
             </select>
             <DSLEditor
               value={proofText}
-              onChange={(text) => this.setState({ proofText: text })}
+              onChange={(text) => {
+                this.fillsSinceEdit = 0;
+                this.setState({ proofText: text });
+              }}
               lines={annotatedLines}
               size={{ width: "100%", height: "100%" }}
               className="min-h-0 flex-1"
@@ -512,6 +675,14 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
                 <InteractiveAppPage
                   key={`proof-interactive-${parseVersion}`}
                   {...interactiveProps}
+                  editor={this.stepEditor}
+                  initialFrame={this.activeFrame}
+                  question={problemFor(selectedProofKey)?.question}
+                  features={this.state.features}
+                  solved={this.state.acceptedSource === proofText}
+                  onFrameChange={(frame) => {
+                    this.activeFrame = frame;
+                  }}
                 />
               ) : null
             ) : (

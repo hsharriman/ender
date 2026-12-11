@@ -16,7 +16,13 @@ import {
 import { EditorState, Extension } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { tags } from "@lezer/highlight";
-import { reasonDef, ReasonDef, REASONS } from "checker/grammar/catalog";
+import {
+  reasonDef,
+  ReasonDef,
+  REASONS,
+  StatementDef,
+  STATEMENTS,
+} from "checker/grammar/catalog";
 import { STEP_NUMBER } from "checker/grammar/syntax";
 import { STMTS_DEFS } from "checker/grammar/defs/stmts.defs";
 
@@ -104,16 +110,6 @@ const proofHighlightStyle = HighlightStyle.define([
 // ---------------------------------------------------------------------------
 // Completion
 
-type StatementDef = {
-  name: string;
-  parameters: readonly string[];
-  isPremisesOnly?: boolean;
-  isDiagramPremise?: boolean;
-};
-
-const statementDefs = Object.values(
-  STMTS_DEFS.statements,
-) as readonly StatementDef[];
 const groupBase: Record<string, string> = Object.fromEntries(
   Object.values(STMTS_DEFS.groups).map((g) => [g.name, g.base]),
 );
@@ -159,10 +155,10 @@ const reasonCompletion = (def: ReasonDef): Completion =>
   );
 
 const reasonCompletions = REASONS.map(reasonCompletion);
-const diagramStatementCompletions = statementDefs
-  .filter((def) => def.isPremisesOnly)
-  .map((def) => statementCompletion(def));
-const allStatementCompletions = statementDefs.map((def) =>
+const diagramStatementCompletions = STATEMENTS.filter(
+  (def) => def.isPremisesOnly,
+).map((def) => statementCompletion(def));
+const allStatementCompletions = STATEMENTS.map((def) =>
   statementCompletion(def),
 );
 
@@ -227,11 +223,9 @@ const completeProof = (context: CompletionContext): CompletionResult | null => {
       const conclusions =
         (slot.reason && reasonDef(slot.reason)?.conclusions) || [];
       const options = slot.reason
-        ? statementDefs
-            .filter((def) => !def.isPremisesOnly)
-            .map((def) =>
-              statementCompletion(def, conclusions.includes(def.name) ? 50 : 0),
-            )
+        ? STATEMENTS.filter((def) => !def.isPremisesOnly).map((def) =>
+            statementCompletion(def, conclusions.includes(def.name) ? 50 : 0),
+          )
         : allStatementCompletions;
       return { from, options, validFor };
     }
