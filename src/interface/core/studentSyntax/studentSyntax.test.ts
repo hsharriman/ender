@@ -37,6 +37,9 @@ describe("readStmt", () => {
     ["quad ABCD is a parallelogram", "parallelogram(q_ABCD)"],
     ["angle ABC and angle CBD are supplementary", "supplementary(a_ABC,a_CBD)"],
     ["tri ABC ~ tri DEF", "sim_tri(t_ABC,t_DEF)"],
+    ["<BAC = <DAC", "con_ang(a_BAC,a_DAC)"],
+    ["< BAC = < DAC", "con_ang(a_BAC,a_DAC)"],
+    ["<BAC = <BAC", "ref_ang(a_BAC,a_BAC)"],
   ])("%s", (text, expected) => {
     expect(read(text)).toBe(expected);
   });
@@ -199,6 +202,12 @@ describe("statement field tokens", () => {
       "circle:OA",
       "rectangle:ABCD",
     ]);
+  });
+
+  test("reads a typed stand-in for an object symbol", () => {
+    expect(kinds("<XYZ")).toEqual(["angle:XYZ"]);
+    expect(kinds("< xyz")).toEqual(["angle:XYZ"]);
+    expect(formatObjects("<BAC = <DAC", null, true).text).toBe("∠BAC = ∠DAC");
   });
 
   test("marks what is written as an object but does not read", () => {

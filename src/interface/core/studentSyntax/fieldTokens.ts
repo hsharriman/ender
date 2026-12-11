@@ -5,6 +5,7 @@ import {
   OBJECT_SYMBOLS,
   OBJECT_WORDS,
   STMT_PATTERNS,
+  withStandIns,
   WORDS,
 } from "./patterns";
 import { isWord, objectWords } from "./stmtWords";
@@ -20,7 +21,7 @@ export type FieldToken = Span &
 
 const KIND_OF_WORD = new Map<string, ParseObj["type"]>(
   Object.entries(OBJECT_WORDS).flatMap(([kind, words]) =>
-    [...words, OBJECT_SYMBOLS[kind]]
+    withStandIns([...words, OBJECT_SYMBOLS[kind]])
       .filter(Boolean)
       .map((w) => [w.toLowerCase(), kind as ParseObj["type"]] as const),
   ),

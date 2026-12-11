@@ -17,7 +17,13 @@
  * whose every part is established is kept only when the kernel accepts the
  * step it describes.
  */
-import { reasonDef, ReasonDef, REASONS } from "checker/grammar/catalog";
+import {
+  groupMembers,
+  reasonDef,
+  ReasonDef,
+  REASONS,
+  statementDef,
+} from "checker/grammar/catalog";
 import {
   isFree,
   parseStatementText,
@@ -97,12 +103,15 @@ const spellings = (goal: string): string[] => {
   return [goal, swapped, ...reflexive];
 };
 
+const citesSteps = (r: ReasonDef) =>
+  r.dependencies.every((d) => groupMembers(d).every(statementDef));
+
+const UNCITING_REASONS = REASONS.filter((r) => r.dependencies.length === 0);
+
 /** Reasons citing one or two steps. */
 const CITING_REASONS = REASONS.filter(
   (r) =>
-    r.dependencies.length >= 1 &&
-    r.dependencies.length <= 2 &&
-    !["given", "reflex", "vert_ang"].includes(r.name),
+    r.dependencies.length >= 1 && r.dependencies.length <= 2 && citesSteps(r),
 );
 
 /** Every tuple of `length` items drawn from `items`, repeats allowed. */
@@ -142,8 +151,8 @@ const oneStepWitness = (
     }
     return undefined;
   };
-  for (const by of ["reflex()", "vert_ang()"]) {
-    const found = attempt(by);
+  for (const reason of UNCITING_REASONS) {
+    const found = attempt(placeholder(reason.name, 0));
     if (found) return found;
   }
   for (const reason of CITING_REASONS) {

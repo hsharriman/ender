@@ -2,7 +2,13 @@ import { statementDef } from "checker/grammar/catalog";
 import { pointCount, sameObject } from "checker/grammar/syntax";
 import { Stmt } from "checker/types/checkerTypes";
 import { Obj, ParseObj } from "geometry-object";
-import { OBJECT_WORDS, STMT_PATTERNS, StmtPattern, WORDS } from "./patterns";
+import {
+  OBJECT_WORDS,
+  STMT_PATTERNS,
+  StmtPattern,
+  withStandIns,
+  WORDS,
+} from "./patterns";
 
 const PARAMETER_KINDS: Record<string, ParseObj["type"]> = {
   Point: Obj.Point,
@@ -34,7 +40,7 @@ const oneOf = (phrases: readonly string[]) =>
 export const isWord = (text: string) => /^[a-z]/i.test(text);
 
 const objectPattern = (kind: ParseObj["type"]): string => {
-  const words = OBJECT_WORDS[kind] ?? [];
+  const words = withStandIns(OBJECT_WORDS[kind] ?? []);
   const letters = `([A-Za-z]{${pointCount(kind)}})`;
   const named = [
     ...words.filter(isWord).map((w) => `${phrase(w)}(?:\\s+|_)`),
@@ -82,7 +88,7 @@ const reader = (
       slots.push(token.index);
       return objectPattern(kinds[token.index]);
     }
-    if (token.kind === "words") return oneOf(WORDS[token.name]);
+    if (token.kind === "words") return oneOf(withStandIns(WORDS[token.name]));
     return phrase(token.text);
   });
   return {
