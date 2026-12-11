@@ -130,7 +130,6 @@ export const interactiveLayoutFromProofObj = (
           // render as a missing dependency marker on the current step instead.
           if (uiIndex !== undefined && uiIndex > currStep) return "?";
           if (uiIndex === undefined) return undefined;
-          // An empty or unreadable step states nothing, so nothing relies on it.
           if (!proofSteps[uiIndex - 1]?.statement) return undefined;
           return String(uiIndex);
         })

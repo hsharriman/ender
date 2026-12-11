@@ -1,74 +1,34 @@
-/**
- * What a student may type for a statement or a reason in the proof rows.
- * Students never see the proof grammar: these tables say how their words map
- * onto it.  Everything here is interface vocabulary, not checking; the
- * checker decides whether what a student wrote is right.
- *
- * Edit freely:
- * - The first entry of every list is the one shown back to the student, when
- *   a statement they wrote is put back in the field to edit.
- * - Matching ignores case and extra spaces.
- * - Point letters are always single letters; "tri abc" reads as triangle ABC.
- * - In the statement field, each object turns into its symbol once it is
- *   typed (the cursor moves off it, or typing pauses): "tri ABC" becomes
- *   △ABC.  See `OBJECT_SYMBOLS`.
- */
 import { Obj } from "geometry-object";
+import { strs } from "../geometryText";
 
-/**
- * The words that introduce each kind of object, as in "tri ABC" or
- * "angle ABC".  A word must be followed by a space or `_` before the points
- * ("t ABC", "t_ABC"); a symbol need not be ("△ABC").  Points after a word
- * may be lower case ("a cam") unless they spell a word the patterns below
- * use ("a right" stays words).  A point may also be written with its letter
- * alone.
- */
 export const OBJECT_WORDS: Record<string, readonly string[]> = {
   [Obj.Point]: ["point", "pt"],
   [Obj.Segment]: ["seg", "segment", "line", "s"],
-  [Obj.Angle]: ["angle", "ang", "a", "∠"],
-  [Obj.Triangle]: ["tri", "triangle", "t", "△"],
+  [Obj.Angle]: ["angle", "ang", "a", strs.angle],
+  [Obj.Triangle]: ["tri", "triangle", "t", strs.triangle],
   [Obj.Quadrilateral]: ["quad", "quadrilateral", "q"],
-  [Obj.Circle]: ["circle", "circ", "c", "⊙"],
+  [Obj.Circle]: ["circle", "circ", "c", strs.circle],
   [Obj.Arc]: ["arc", "r"],
 };
 
-/**
- * What the statement field rewrites each finished object to: its symbol,
- * then its points ("tri ABC" becomes "△ABC").  "" leaves the points alone:
- * points and segments are written with their letters only, and a segment
- * is drawn with a line over it.  An arc keeps its symbol in the text, but
- * is drawn as the rows draw it, its end points under a curve (arc OAB as
- * AB), except while the cursor is on it.  Each symbol is also accepted
- * when typed.
- */
 export const OBJECT_SYMBOLS: Record<string, string> = {
   [Obj.Point]: "",
   [Obj.Segment]: "",
-  [Obj.Angle]: "∠",
-  [Obj.Triangle]: "△",
+  [Obj.Angle]: strs.angle,
+  [Obj.Triangle]: strs.triangle,
   [Obj.Quadrilateral]: "□",
-  [Obj.Circle]: "⊙",
+  [Obj.Circle]: strs.circle,
   [Obj.Arc]: "⌒",
 };
 
-/**
- * Objects written with capital letters alone, by how many letters: "M" is a
- * point and "AB" a segment.  Other kinds need their word ("tri ABC"), since
- * "ABC" alone could be an angle or a triangle.
- */
 export const BARE_OBJECTS: Record<number, string> = {
   1: Obj.Point,
   2: Obj.Segment,
 };
 
-/**
- * Interchangeable words and phrases, used in patterns as `[name]`.  A list
- * whose first entry is "" makes the word optional and shown as nothing.
- */
 export const WORDS = {
   cong: [
-    "≅",
+    strs.congruent,
     "=",
     "is congruent to",
     "congruent to",
@@ -76,9 +36,16 @@ export const WORDS = {
     "cong",
     "con",
   ],
-  para: ["∥", "||", "is parallel to", "parallel to", "parallel", "para"],
+  para: [
+    strs.parallel,
+    "||",
+    "is parallel to",
+    "parallel to",
+    "parallel",
+    "para",
+  ],
   perp: [
-    "⊥",
+    strs.perpendicular,
     "is perpendicular to",
     "perpendicular to",
     "perpendicular",
@@ -129,26 +96,13 @@ export const WORDS = {
   tangent: ["tangent", "tan"],
 } as const;
 
-/** One statement the student may write, and the ways to write it. */
 export type StmtPattern = {
-  /** The statement in `stmts.defs.ts`; its parameters give each slot's kind. */
   stmt: string;
-  /**
-   * `{1}`, `{2}`, ... are the statement's parameters in order, each written
-   * as its object ("tri ABC"); `[name]` is any entry of `WORDS[name]`; any
-   * other text is matched as written.  The first pattern is the one shown.
-   */
   patterns: readonly string[];
-  /** Only when every object is the same one, as in "seg AB = seg AB". */
   sameObjects?: boolean;
 };
 
-/**
- * Statements a student may conclude, tried in order: the first whose pattern
- * matches wins, so the narrower reading of a phrase comes first.
- */
 export const STMT_PATTERNS: readonly StmtPattern[] = [
-  // "seg AB = seg AB" is the reflexive statement, not a congruence.
   { stmt: "ref_seg", patterns: ["{1} [cong] {2}"], sameObjects: true },
   { stmt: "ref_ang", patterns: ["{1} [cong] {2}"], sameObjects: true },
   {
@@ -285,11 +239,6 @@ export const STMT_PATTERNS: readonly StmtPattern[] = [
   },
 ];
 
-/**
- * Other names a student may type for a reason, besides its title and its
- * short name (`ang_bisect` may be typed "ang bisect").  Keyed by the
- * reason's name in `reasons.defs.ts`.
- */
 export const REASON_ALIASES: Record<string, readonly string[]> = {
   sas: ["side angle side"],
   sss: ["side side side"],

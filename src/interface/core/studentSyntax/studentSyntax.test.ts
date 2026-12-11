@@ -102,7 +102,6 @@ describe("fillSteps", () => {
       session!.close();
     }
   };
-  // The interface rechecks after each fill, so a fill can build on another.
   const fill = async (source: string) => {
     for (let i = 0; i < 5; i++) {
       const next = await fillOnce(source);
@@ -132,10 +131,6 @@ describe("fillSteps", () => {
     expect(stepLine(await fill(source), "4")).toMatch(/sas\(.*0.*\)/);
   });
 
-  // A step with a reason and a statement is never skipped as unfinished:
-  // the checker judges it, whatever reason it is and whether or not any
-  // citations are found.  Each statement below is one some reasons conclude
-  // and most cannot.
   test.each([
     "con_tri(t_ABC,t_ADC)",
     "con_ang(a_BAC,a_DAC)",
@@ -157,13 +152,11 @@ describe("fillSteps", () => {
   );
 
   test("fills unfilled citations as far as it can, step by step", async () => {
-    // Without step 3 only two of SAS's parts are known.
     const partial = tutorial
       .replace(/\[03\].*/, "[03]")
       .replace("sas(1, 2, 3)", unfilledReason("sas"));
     const filled = await fill(partial);
     expect(stepLine(filled, "4")).toMatch(/sas\((?=.*1)(?=.*2)(?=.*0).*\)/);
-    // Once step 3 is back, the partial fill is completed.
     const restored = filled.replace(
       /\[03\].*/,
       "[03] reflex() -> ref_seg(AC, AC)",
@@ -174,7 +167,6 @@ describe("fillSteps", () => {
   test("fixes a rejected step's citations only when that is accepted", async () => {
     const wrong = tutorial.replace("sas(1, 2, 3)", "sas(1, 1, 3)");
     expect(stepLine(await fill(wrong), "4")).toMatch(/sas\(1, 2, 3\)/);
-    // A step no citations make right keeps them as written.
     const unfixable = tutorial.replace("sas(1, 2, 3)", "sss(1, 1, 3)");
     expect(stepLine(await fill(unfixable), "4")).toMatch(/sss\(1, 1, 3\)/);
   });
@@ -192,7 +184,6 @@ describe("statement field tokens", () => {
     expect(kinds("M")).toEqual(["point:M"]);
     expect(kinds("AB")).toEqual(["segment:AB"]);
     expect(kinds("tri abc")).toEqual(["triangle:ABC"]);
-    // A one-letter word works too, with points in lower case.
     expect(kinds("a cam = a dbm")).toEqual([
       "angle:CAM",
       "word:=",
@@ -235,18 +226,15 @@ describe("statement field tokens", () => {
   });
 
   test("rewrites finished objects, keeping the cursor in place", () => {
-    // The cursor at the end is still typing the last object.
     const text = "tri abc = tri DEF";
     expect(formatObjects(text, text.length, false)).toEqual({
       text: "△ABC = tri DEF",
       caret: 14,
     });
-    // A pause, or the end, rewrites that one too.
     expect(formatObjects(text, text.length, true)).toEqual({
       text: "△ABC = △DEF",
       caret: 11,
     });
-    // Editing in the middle: the object being typed stays, the rest move.
     expect(formatObjects("seg AB = seg CD", 6, false)).toEqual({
       text: "seg AB = CD",
       caret: 6,

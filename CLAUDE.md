@@ -38,6 +38,20 @@ docker compose down                         # stop
   `parseObject` (`src/checker/grammar/syntax.ts`) and pass `ParseObj`s, not
   name strings. Write text back only at the checker boundary, with
   `stmtText`, `reasonText`, and `objectName`.
+- Do not write comments. The only exception is a short inline comment on
+  logic the code needs but a reader could not work out from the code itself.
+  No file-header comments, and no doc comments introducing a function, type,
+  field, component, or constant. When rewriting code, do not carry over or add
+  comments that break this rule.
+- Reuse before writing. Before adding a type, helper, constant, or piece of
+  logic, search the codebase for an existing one and use it, extending it if
+  needed. Never redefine a type or reimplement a helper that already exists
+  elsewhere. New code must build on the existing modules rather than stand
+  apart from them. Keep the codebase DRY, and add a new function only when
+  nothing existing can do the job.
+- Put each React component in its own file, named after the component
+  (`StepMenu.tsx` exports `StepMenu`). Do not define several components in one
+  file.
 
 ## Architecture
 

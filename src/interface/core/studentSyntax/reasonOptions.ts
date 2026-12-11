@@ -1,17 +1,9 @@
-/**
- * The reasons a student picks from, listed by title.  Reasons that share a
- * title (the three transitive properties, say) are one choice: which of them
- * a step uses is settled when its citations are filled in.
- */
 import { REASONS } from "checker/grammar/catalog";
 import { REASON_ALIASES } from "./patterns";
 
-/** One choice in the reason list. */
 export type ReasonOption = {
   title: string;
-  /** The reasons with this title, in catalog order. */
   names: string[];
-  /** Everything a student may type for it, lower case. */
   searchTexts: string[];
 };
 
@@ -40,15 +32,9 @@ export const REASON_OPTIONS: readonly ReasonOption[] = (() => {
   return [...byTitle.values()];
 })();
 
-/** The choice a reason belongs to. */
 export const reasonOption = (name: string): ReasonOption | undefined =>
   REASON_OPTIONS.find((option) => option.names.includes(name));
 
-/**
- * The choices matching what a student typed: every typed word starts a word
- * of the title, short name, or an alias.  Those that start with the whole
- * text come first.
- */
 export const filterReasons = (query: string): ReasonOption[] => {
   const typed = normalize(query);
   if (!typed) return [...REASON_OPTIONS];
@@ -63,7 +49,6 @@ export const filterReasons = (query: string): ReasonOption[] => {
   return matching.sort((a, b) => leads(a) - leads(b));
 };
 
-/** The one choice whose title or name or alias is exactly what was typed. */
 export const exactReason = (query: string): ReasonOption | undefined => {
   const typed = normalize(query);
   const found = REASON_OPTIONS.filter((o) => o.searchTexts.includes(typed));

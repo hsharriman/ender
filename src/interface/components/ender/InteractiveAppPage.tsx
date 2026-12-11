@@ -24,16 +24,11 @@ export interface InteractiveAppPageProps {
   highlightCtx: ProofCtx;
   additionCtx: ProofCtx;
   diagramAspect: AspectRatio;
-  /** When given, proof rows can edit and clear steps. */
   editor?: StepEditor;
-  /** The row to open on, when it exists; "given" otherwise. */
   initialFrame?: string;
   onFrameChange?: (frame: string) => void;
-  /** The problem's question, shown above the figure when it has one. */
   question?: string;
-  /** The proof checks, so the question says so. */
   solved?: boolean;
-  /** Which parts of the page to show; all of them when not given. */
   features?: ProblemFeatures;
 }
 
@@ -97,7 +92,6 @@ export class InteractiveAppPage extends React.Component<
                   : "500px"
               }
               svgIdSuffix={`construction`}
-              // Without the updating figure, it stays as the givens draw it.
               activeFrame={
                 features.updatingDiagram ? this.state.activeFrame : GIVEN_ID
               }

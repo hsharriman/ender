@@ -1,27 +1,22 @@
-import { ReactNode, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
+import { MenuIcon, MenuIconName } from "./MenuIcon";
 
 export interface StepMenuItem {
   label: string;
-  icon: ReactNode;
+  icon: MenuIconName;
   onSelect: () => void;
   disabled?: boolean;
-  /** Destroys something: shown in red. */
   danger?: boolean;
 }
 
 export interface StepMenuProps {
   label: string;
   open: boolean;
-  /** Shown without hovering, as on the selected row or while open. */
   shown: boolean;
   onToggle: (open: boolean) => void;
   items: StepMenuItem[];
 }
 
-/**
- * A "⋮" button that opens a menu of step actions, listed top to bottom,
- * just above the button with their right edges lined up.
- */
 export const StepMenu = ({
   label,
   open,
@@ -31,7 +26,6 @@ export const StepMenu = ({
 }: StepMenuProps) => {
   const ref = useRef<HTMLDivElement>(null);
 
-  // A click anywhere else, or Escape, closes the menu.
   useEffect(() => {
     if (!open) return;
     const onMouseDown = (event: MouseEvent) => {
@@ -50,7 +44,6 @@ export const StepMenu = ({
 
   return (
     <div ref={ref} className="w-6 flex items-center">
-      {/* The menu is placed against the button itself, not the whole row. */}
       <div className="relative">
         <button
           type="button"
@@ -87,7 +80,7 @@ export const StepMenu = ({
                     : "text-slate-800"
                 }`}
               >
-                {item.icon}
+                <MenuIcon name={item.icon} />
                 {item.label}
               </button>
             ))}
@@ -97,46 +90,3 @@ export const StepMenu = ({
     </div>
   );
 };
-
-const MenuIcon = ({ children }: { children: ReactNode }) => (
-  <svg
-    width="16"
-    height="16"
-    viewBox="0 0 24 24"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="2"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden
-  >
-    {children}
-  </svg>
-);
-
-/** A row with a plus under it: a step added after this one. */
-export const InsertIcon = () => (
-  <MenuIcon>
-    <rect x="3" y="3" width="18" height="7" rx="1.5" />
-    <path d="M12 14v7M8.5 17.5h7" />
-  </MenuIcon>
-);
-
-/** An eraser: the step is emptied, not removed. */
-export const ClearIcon = () => (
-  <MenuIcon>
-    <path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21" />
-    <path d="M22 21H7" />
-    <path d="m5 11 9 9" />
-  </MenuIcon>
-);
-
-/** A bin: the step is removed. */
-export const DeleteIcon = () => (
-  <MenuIcon>
-    <path d="M3 6h18" />
-    <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
-    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-    <path d="M10 11v6M14 11v6" />
-  </MenuIcon>
-);

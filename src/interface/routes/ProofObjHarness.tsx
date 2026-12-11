@@ -17,6 +17,7 @@ import {
   ProblemFeatures,
 } from "interface/problems/problems";
 import { Diagnoses, diagnoseSteps } from "interface/core/diagnosis/steps";
+import { GIVEN_ID, stepFrameId, stepRowOf } from "interface/theorems/utils";
 import {
   clearStep,
   deleteStep,
@@ -122,10 +123,7 @@ const groupedKeys = new Set(
 );
 const ungroupedProofs = proofOptions.filter((p) => !groupedKeys.has(p.key));
 
-/**
- * The proof named by `?problem=<id>` (a problem in `problems.ts`) or
- * `?proof=<key>` (a path under proofs/), if there is one.
- */
+/** The proof named by `?proof=<key>` (a path under proofs/), if there is one. */
 const requestedProofKey = (): string | undefined => {
   const params = new URLSearchParams(window.location.search);
   const key =
@@ -133,7 +131,6 @@ const requestedProofKey = (): string | undefined => {
   return proofOptions.find((p) => p.key === key)?.key;
 };
 
-/** A written reason's name: `sas` in `sas(1, 2, 3)`. */
 const reasonName = (reason: string): string =>
   reason.match(/^\s*([a-z_]+)/)?.[1] ?? "";
 
@@ -152,11 +149,6 @@ type ProofObjHarnessState = {
   parseVersion: number;
   statusMessage: string;
   accepted: boolean;
-  /**
-   * The text the last accepted check was of, or null.  The proof counts as
-   * solved only while that is the text loaded: not while a newly loaded or
-   * edited proof waits for its own check.
-   */
   acceptedSource: string | null;
   incorrectSteps: Set<string>;
   wrongDeps: WrongDependencies;
@@ -167,16 +159,13 @@ type ProofObjHarnessState = {
   proofWideIssues: string[];
   unacceptedSteps: Map<string, VerifiedStepReport>;
   proofParseSucceeded: boolean;
-  /** The features shown; a proof's problem sets them, the editor can change them. */
   features: ProblemFeatures;
 };
 
-/** The features a proof opens with: its problem's, or all of them. */
 const featuresFor = (proofKey: string): ProblemFeatures => ({
   ...(problemFor(proofKey)?.features ?? ALL_FEATURES),
 });
 
-/** The editor's feature switches, in the order shown. */
 const FEATURE_LABELS: Array<[keyof ProblemFeatures, string]> = [
   ["reasonDefinitions", "Reason definitions"],
   ["reliesOn", "Relies-on arrows"],
@@ -192,14 +181,8 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
   private proofParseGeneration = 0;
   private editorOutsideMouseDownHandler: ((event: MouseEvent) => void) | null =
     null;
-  /** The selected proof row, kept so a reparse reopens on the same row. */
-  private activeFrame = "given";
-  /** Check the next change at once rather than after the typing pause. */
+  private activeFrame = GIVEN_ID;
   private checkNow = false;
-  /**
-   * Citation fills in a row since the last edit; a bound, so fills that
-   * kept changing each other could not recheck forever.
-   */
   private fillsSinceEdit = 0;
 
   constructor(props: object) {
@@ -303,7 +286,6 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
           });
           return;
         }
-        // Students do not write citations: fill them in, then check again.
         const filled = await this.fillCitations(report, source);
         if (generation !== this.proofParseGeneration) return;
         if (filled !== source && this.fillsSinceEdit < 10) {
@@ -367,7 +349,6 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
     }, delay);
   }
 
-  /** The source with each step's citations filled in where they are missing or wrong. */
   private fillCitations = async (
     report: VerifiedCheckReport,
     source: string,
@@ -442,32 +423,28 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
     document.addEventListener("mousedown", this.editorOutsideMouseDownHandler);
   }
 
-  /** The step number of proof row `k` (`s1` is the first step row). */
   private stepNumberOf = (k: string): string | undefined => {
-    const match = k.match(/^s(\d+)$/);
-    if (!match) return undefined;
+    const row = stepRowOf(k);
+    if (!row) return undefined;
     const proofSteps =
       this.state.lastGoodProof?.steps.filter((s) => s.type === "proof") ?? [];
-    return proofSteps[Number(match[1]) - 1]?.stepNumber;
+    return proofSteps[row - 1]?.stepNumber;
   };
 
-  /** Rewrite step `k`'s line with `edit`, and check the result at once. */
+  private rewrite = (edit: (source: string) => string) => {
+    this.checkNow = true;
+    this.fillsSinceEdit = 0;
+    this.setState((prev) => ({ proofText: edit(prev.proofText) }));
+  };
+
   private editStep = (
     k: string,
     edit: (source: string, n: string) => string,
   ) => {
     const n = this.stepNumberOf(k);
-    if (!n) return;
-    this.checkNow = true;
-    this.fillsSinceEdit = 0;
-    this.setState((prev) => ({ proofText: edit(prev.proofText, n) }));
+    if (n) this.rewrite((source) => edit(source, n));
   };
 
-  /**
-   * Row edits rewrite the step's line.  A new reason or statement leaves the
-   * step's citations unfilled (`unfilledReason`): the step is then judged,
-   * not skipped, and its citations are filled in when it is checked.
-   */
   private stepEditor: StepEditor = {
     textOf: (k) => {
       const n = this.stepNumberOf(k);
@@ -496,22 +473,16 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
       this.editStep(k, (source, n) => setStepPart(source, n, part, "")),
     onClear: (k) => this.editStep(k, clearStep),
     onDelete: (k) => {
-      // Open on the step before the removed one, or the givens.
-      const row = Number(k.match(/^s(\d+)$/)?.[1]);
-      this.activeFrame = row > 1 ? `s${row - 1}` : "given";
+      const row = stepRowOf(k) ?? 0;
+      this.activeFrame = row > 1 ? stepFrameId(row - 1) : GIVEN_ID;
       this.editStep(k, deleteStep);
     },
     onInsertAfter: (k) => {
-      const row = k.match(/^s(\d+)$/);
+      const row = stepRowOf(k);
       const n = row ? this.stepNumberOf(k) : "0";
       if (!n) return;
-      // The new step is the row after `k`; open on it once rechecked.
-      this.activeFrame = `s${row ? Number(row[1]) + 1 : 1}`;
-      this.checkNow = true;
-      this.fillsSinceEdit = 0;
-      this.setState((prev) => ({
-        proofText: insertStepAfter(prev.proofText, n),
-      }));
+      this.activeFrame = stepFrameId((row ?? 0) + 1);
+      this.rewrite((source) => insertStepAfter(source, n));
     },
   };
 
@@ -647,12 +618,10 @@ export class ProofObjHarness extends Component<object, ProofObjHarnessState> {
             <select
               className="mb-2 border border-slate-300 rounded px-2 py-1 text-sm"
               value={selectedProofKey}
-              // A new proof opens with its problem's features.
               onChange={(e) =>
                 this.setState({
                   selectedProofKey: e.target.value,
                   features: featuresFor(e.target.value),
-                  // Not solved until the new proof's own check says so.
                   acceptedSource: null,
                 })
               }

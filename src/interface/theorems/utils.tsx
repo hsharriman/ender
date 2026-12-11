@@ -6,6 +6,13 @@ import { reasonFromFunction, ReasonVis } from "./reasons";
 export const GIVEN_ID = "given";
 export const PROVE_ID = "prove";
 
+export const stepFrameId = (row: number | string) => `s${row}`;
+
+export const stepRowOf = (frame: string): number | undefined => {
+  const match = frame.match(/^s(\d+)$/);
+  return match ? Number(match[1]) : undefined;
+};
+
 export const getReasonFn =
   (reasonMap: Map<string, ReasonVis>) => (activeFrame: string) =>
     reasonMap.get(activeFrame) ?? reasonFromFunction();

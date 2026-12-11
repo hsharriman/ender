@@ -12,7 +12,7 @@ export const perpendicular = (
   <span className="text-xl leading-4 font-normal">{" \u22A5 "}</span>
 );
 
-// for static text; `borderClass` colours the overline instead of `active`
+// for static text
 export const segmentStr = (
   s: string,
   active: boolean,
@@ -43,7 +43,7 @@ export const arcStr = (a: string, active: boolean, borderClass?: string) => (
 // for static text
 export const circleStr = (c: string) => (
   <span className="font-notoSerif">
-    <span className="text-l leading-4 font-semibold">{`⊙`}</span>
+    <span className="text-l leading-4 font-semibold">{strs.circle}</span>
     {c}
   </span>
 );
@@ -69,6 +69,7 @@ export const strs = {
   parallel: "\u2225",
   comma: ",\t",
   triangle: "\u25B3",
+  circle: "\u2299",
   right: " = 90°",
   perpendicular: "\u22A5",
 };
